@@ -140,7 +140,7 @@ export default function (
   let lifecycleGeneration = 0;
 
   async function updateTaskOverlay(
-    resetCompletedDisplayState = false,
+    completedDisplay?: 'reset' | 'hide-restored',
     generation = lifecycleGeneration,
   ): Promise<void> {
     const hasVisibleTasks = getRenderState().tasks.some((task) => task.status !== 'deleted');
@@ -151,7 +151,8 @@ export default function (
 
     taskOverlay ??= new TaskOverlay();
     taskOverlay.setUICtx(uiCtx);
-    if (resetCompletedDisplayState) taskOverlay.resetCompletedDisplayState();
+    if (completedDisplay)
+      taskOverlay.resetCompletedDisplayState(completedDisplay === 'hide-restored');
     taskOverlay.update();
   }
 
@@ -188,6 +189,7 @@ export default function (
   // foreground overlay.
   const replayAndRefresh = async (
     ctx: Parameters<typeof sid>[0] & Parameters<typeof replayFromBranch>[0],
+    resetDisplay: boolean,
   ): Promise<void> => {
     let isForeground = false;
     try {
@@ -197,10 +199,10 @@ export default function (
     } catch (e) {
       if (!isStaleCtxError(e)) throw e;
     }
-    if (isForeground) await updateTaskOverlay(true);
+    if (isForeground) await updateTaskOverlay(resetDisplay ? 'reset' : undefined);
   };
 
-  pi.on('session_start', async (_event, ctx) => {
+  pi.on('session_start', async (event, ctx) => {
     let id: string;
     try {
       id = sid(ctx);
@@ -222,15 +224,15 @@ export default function (
     if (id !== getActiveRenderSession()) return;
     const generation = ++lifecycleGeneration;
     uiCtx = ctx.ui;
-    await updateTaskOverlay(true, generation);
+    await updateTaskOverlay(event.reason === 'reload' ? 'hide-restored' : 'reset', generation);
   });
 
   pi.on('session_compact', async (_event, ctx) => {
-    await replayAndRefresh(ctx);
+    await replayAndRefresh(ctx, false);
   });
 
   pi.on('session_tree', async (_event, ctx) => {
-    await replayAndRefresh(ctx);
+    await replayAndRefresh(ctx, true);
   });
 
   pi.on('session_shutdown', async (_event, ctx) => {

@@ -78,8 +78,7 @@ A done task stays on screen for the remainder of the turn in which it was
 done. At the start of the next agent turn, every done row that has
 already been displayed is hidden from later renders. A child session starting
 its own run (a subagent, for example) does not hide them, and once the last
-row is hidden the panel is removed. Reloading or compacting the
-session resets that tracking, so a fresh session shows the full list again.
+row is hidden the panel is removed. `/reload` keeps existing done tasks out of the panel. `/tasks` still lists them. Compaction preserves which done rows are hidden. Switching branches refreshes the panel from the selected history.
 
 ## Collapsing
 

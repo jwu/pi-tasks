@@ -109,10 +109,17 @@ export class TaskOverlay {
     return { handled: true };
   }
 
-  resetCompletedDisplayState(): void {
+  resetCompletedDisplayState(hideRestored = false): void {
     this.completedTaskIdsPendingHide.clear();
     this.hiddenCompletedTaskIds.clear();
     this.lastNextId = undefined;
+    if (hideRestored) {
+      const { tasks, nextId } = getRenderState();
+      this.lastNextId = nextId;
+      for (const task of tasks) {
+        if (task.status === 'done') this.hiddenCompletedTaskIds.add(task.id);
+      }
+    }
   }
 
   hideCompletedTasksFromPreviousTurn(): void {

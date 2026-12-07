@@ -1,5 +1,10 @@
 import type { ExtensionUIContext } from '@earendil-works/pi-coding-agent';
-import { createMockCtx, createMockPi, createMockUI } from '@juicesharp/rpiv-test-utils';
+import {
+  createMockCtx,
+  createMockPi,
+  createMockUI,
+  makeCustomEntry,
+} from '@juicesharp/rpiv-test-utils';
 import { describe, expect, it, vi } from 'vitest';
 import registerTask from '../extensions/index.ts';
 import { commitState, setActiveRenderSession } from '../extensions/state/store.ts';
@@ -45,6 +50,49 @@ async function completedParent() {
 }
 
 describe('done task visibility', () => {
+  it('restores the live panel after reload without showing old completions or deleted tasks', async () => {
+    const { pi, captured } = createMockPi();
+    registerTask(pi);
+    const ctx = createMockCtx({
+      hasUI: true,
+      branch: [
+        makeCustomEntry('pi-tasks-state', {
+          nextId: 4,
+          tasks: [
+            { id: 1, subject: 'Old completion', status: 'completed' },
+            { id: 2, subject: 'Deleted task', status: 'deleted' },
+            { id: 3, subject: 'Active task', status: 'working' },
+          ],
+        }),
+      ],
+    });
+    for (const handler of captured.events.get('session_start') ?? []) {
+      await handler({ reason: 'reload' } as never, ctx as never);
+    }
+    const widget = mount(ctx.ui);
+    const lines = widget.render(100).join('\n');
+    expect(lines).toContain('Active task');
+    expect(lines).not.toMatch(/Old completion|Deleted task/);
+    for (const handler of captured.events.get('session_compact') ?? []) {
+      await handler({} as never, ctx as never);
+    }
+    expect(widget.render(100).join('\n')).toEqual(lines);
+
+    await captured.commands.get('tasks')!.handler('', ctx as never);
+    expect(ctx.ui.notify).toHaveBeenCalledWith(expect.stringContaining('Old completion'), 'info');
+    expect(ctx.ui.notify).not.toHaveBeenCalledWith(expect.stringContaining('Deleted task'), 'info');
+
+    await captured.tools
+      .get('task')!
+      .execute?.(
+        'finish',
+        { action: 'update', id: 3, status: 'done' } as never,
+        undefined as never,
+        undefined as never,
+        ctx,
+      );
+    expect(widget.render(100).join('\n')).toContain('✓ Active task');
+  });
   it('hides displayed completions when the foreground session starts its next agent run', async () => {
     const { emit, widget } = await completedParent();
     await emit('agent_start');

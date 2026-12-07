@@ -20,6 +20,8 @@ Restart Pi or run `/reload`, then use `/tasks` to view the board. Press `Ctrl+Sh
 
 ## Tracked HC work
 
+Use the GitHub title directly when the task tracks a specific issue or pull request, such as `Issue #252 Fix save migration` or `PR #254 Validate legacy saves`. If the GitHub item is created later, update the existing task’s `subject` to keep its ID and dispatches.
+
 Create one task for each outcome the lead can independently verify. Use `description` to record its scope and acceptance evidence and `blockedBy` to link prerequisite tasks. In a Herdr Core terminal, `task_dispatch` uses the `hc_subagent` and `hc_renew` tools supplied by `pi-herdr-agents`.
 
 | Tool call | Purpose |

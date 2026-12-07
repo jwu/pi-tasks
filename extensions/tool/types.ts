@@ -124,8 +124,11 @@ export interface TaskMutationParams {
 // copy. Field order and wording are pinned by registration tests.
 // ---------------------------------------------------------------------------
 
+const TASK_SUBJECT_DESCRIPTION =
+  'Task title. For a known GitHub item, use Issue #<number> <GitHub title> or PR #<number> <GitHub title>.';
+
 const CreateTaskInputSchema = Type.Object({
-  subject: Type.String({ description: 'Task subject line' }),
+  subject: Type.String({ description: TASK_SUBJECT_DESCRIPTION }),
   description: Type.Optional(Type.String({ description: 'Long-form task description' })),
   activeForm: Type.Optional(
     Type.String({
@@ -154,7 +157,7 @@ export const TaskParamsSchema = Type.Object({
   }),
   subject: Type.Optional(
     Type.String({
-      description: 'Task subject line (required for create unless tasks[] is set)',
+      description: `${TASK_SUBJECT_DESCRIPTION} Required for create unless tasks[] is set.`,
     }),
   ),
   description: Type.Optional(Type.String({ description: 'Long-form task description' })),
