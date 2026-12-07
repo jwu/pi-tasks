@@ -1,5 +1,5 @@
 {
-  "name": "pi-hc-tasks",
+  "name": "@johnnywu/pi-tasks",
   "version": "0.2.0",
   "description": "A task board for Pi with optional Herdr Core subagent assignments.",
   "type": "module",

@@ -41,6 +41,6 @@ describe('i18n-bridge', () => {
   });
 
   it('namespace constant is the canonical package name', () => {
-    expect(I18N_NAMESPACE).toBe('pi-hc-tasks');
+    expect(I18N_NAMESPACE).toBe('@johnnywu/pi-tasks');
   });
 });

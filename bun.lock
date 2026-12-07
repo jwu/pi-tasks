@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "pi-hc-tasks",
+      "name": "@johnnywu/pi-tasks",
       "dependencies": {
         "@juicesharp/rpiv-config": "2.16.0",
       },

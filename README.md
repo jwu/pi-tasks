@@ -1,4 +1,4 @@
-# pi-tasks
+# @johnnywu/pi-tasks
 
 `pi-tasks` adds a `task` tool, a `/tasks` command, and a live task panel above the Pi editor. The board is based on the MIT-licensed upstream renderer. [Upstream rpiv-todo at `7c669d0`](https://github.com/juicesharp/rpiv-mono/tree/7c669d0837cd08497dc34c53a7a17fdfa1a949ee/packages/rpiv-todo)
 
