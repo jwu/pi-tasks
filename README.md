@@ -41,4 +41,13 @@ The task list belongs to the current Pi session branch and is restored after `/r
 
 Set the panel size, shortcut, or model guidance in `~/.config/pi-tasks/config.json` or `$XDG_CONFIG_HOME/pi-tasks/config.json`. Values from this file take precedence over settings from the previous package. [Configuration reference](./docs/configuration.md)
 
+## Development
+
+Pi loads `extensions/index.ts`. The task model, tool handlers, and renderers live in `extensions/state/`, `extensions/tool/`, and `extensions/view/`. The `tests/` directory mirrors those paths and includes Pi session and package-loading tests.
+
+```sh
+bun run lint
+bun run test
+```
+
 [Task tool reference](./docs/tool-schema.md) · [Panel and `/tasks`](./docs/overlay.md) · [License](./LICENSE)

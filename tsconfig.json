@@ -8,6 +8,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["*.ts", "state/**/*.ts", "tool/**/*.ts", "view/**/*.ts"],
-  "exclude": ["**/*.test.ts", "vitest.config.ts", "node_modules"]
+  "include": ["extensions/**/*.ts", "vitest.config.ts"]
 }
