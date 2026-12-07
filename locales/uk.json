@@ -1,0 +1,21 @@
+{
+  "_meta.notes": "Автопереклад. Привітна перевірка носієм мови через PR. Символи юнікоду (──) не перекладаються.",
+
+  "status.pending": "очікування",
+  "status.working": "у роботі",
+  "status.done": "виконано",
+  "status.need_you": "Потрібна ваша участь",
+  "status.deleted": "видалено",
+
+  "overlay.heading": "Завдання",
+  "overlay.more": "ще",
+  "overlay.expandHint": "{key} — розгорнути",
+  "overlay.collapsed": "згорнуто",
+
+  "command.no_tasks": "Завдань поки немає. Попросіть агента додати!",
+  "command.requires_interactive": "/tasks потребує інтерактивного режиму",
+  "command.section.need_you": "── Потрібна ваша участь ──",
+  "command.section.pending": "── Очікування ──",
+  "command.section.working": "── У роботі ──",
+  "command.section.done": "── Виконано ──"
+}

@@ -1,0 +1,21 @@
+{
+  "_meta.notes": "Auto-translated draft. Native-speaker review welcome via PR. Unicode box-drawing characters (──) stay untranslated. Note: 'overlay.more' renders as '+5 weitere' which is grammatically loose for plural agreement — accepted for badge brevity.",
+
+  "status.pending": "ausstehend",
+  "status.working": "in Bearbeitung",
+  "status.done": "erledigt",
+  "status.need_you": "Deine Entscheidung",
+  "status.deleted": "gelöscht",
+
+  "overlay.heading": "Aufgaben",
+  "overlay.more": "weitere",
+  "overlay.expandHint": "{key} zum Ausklappen",
+  "overlay.collapsed": "eingeklappt",
+
+  "command.no_tasks": "Noch keine Aufgaben. Bitte den Agenten, welche hinzuzufügen!",
+  "command.requires_interactive": "/tasks erfordert den interaktiven Modus",
+  "command.section.need_you": "── Deine Entscheidung ──",
+  "command.section.pending": "── Ausstehend ──",
+  "command.section.working": "── In Bearbeitung ──",
+  "command.section.done": "── Erledigt ──"
+}

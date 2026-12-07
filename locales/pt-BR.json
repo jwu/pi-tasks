@@ -1,0 +1,21 @@
+{
+  "_meta.notes": "Auto-translated draft. Native-speaker review welcome via PR. Unicode box-drawing characters (──) stay untranslated.",
+
+  "status.pending": "pendentes",
+  "status.working": "em andamento",
+  "status.done": "concluídas",
+  "status.need_you": "Precisa da sua intervenção",
+  "status.deleted": "excluída",
+
+  "overlay.heading": "Tarefas",
+  "overlay.more": "mais",
+  "overlay.expandHint": "{key} para expandir",
+  "overlay.collapsed": "recolhido",
+
+  "command.no_tasks": "Nenhuma tarefa ainda. Peça ao agente para adicionar algumas!",
+  "command.requires_interactive": "/tasks requer modo interativo",
+  "command.section.need_you": "── Precisa da sua intervenção ──",
+  "command.section.pending": "── Pendentes ──",
+  "command.section.working": "── Em andamento ──",
+  "command.section.done": "── Concluídas ──"
+}

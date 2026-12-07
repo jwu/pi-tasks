@@ -1,0 +1,19 @@
+{
+  "status.pending": "pending",
+  "status.working": "working",
+  "status.done": "done",
+  "status.need_you": "Need you",
+  "status.deleted": "deleted",
+
+  "overlay.heading": "Tasks",
+  "overlay.more": "more",
+  "overlay.expandHint": "{key} to expand",
+  "overlay.collapsed": "collapsed",
+
+  "command.no_tasks": "No tasks yet. Ask the agent to add some!",
+  "command.requires_interactive": "/tasks requires interactive mode",
+  "command.section.need_you": "── Need you ──",
+  "command.section.pending": "── Pending ──",
+  "command.section.working": "── Working ──",
+  "command.section.done": "── Done ──"
+}

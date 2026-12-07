@@ -1,0 +1,21 @@
+{
+  "_meta.notes": "Автоперевод. Приветствуется проверка носителем языка через PR. Символы юникода (──) не переводятся.",
+
+  "status.pending": "ожидание",
+  "status.working": "в работе",
+  "status.done": "выполнено",
+  "status.need_you": "Требуется ваше участие",
+  "status.deleted": "удалена",
+
+  "overlay.heading": "Задачи",
+  "overlay.more": "ещё",
+  "overlay.expandHint": "{key} — развернуть",
+  "overlay.collapsed": "свёрнуто",
+
+  "command.no_tasks": "Задач пока нет. Попросите агента добавить!",
+  "command.requires_interactive": "/tasks требует интерактивного режима",
+  "command.section.need_you": "── Требуется ваше участие ──",
+  "command.section.pending": "── Ожидание ──",
+  "command.section.working": "── В работе ──",
+  "command.section.done": "── Выполнено ──"
+}
