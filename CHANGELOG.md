@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.3.2
+
+- Limit task titles in the panel and `/tasks` to 40 terminal columns (20 full-width characters), including `...` when truncated.
+
 ## 0.3.1
 
 - Reopen completed tasks by setting their status to `working` with `task update`. The task keeps its ID, dependencies, and dispatch history.

@@ -1,5 +1,5 @@
 import type { Theme } from '@earendil-works/pi-coding-agent';
-import { Text } from '@earendil-works/pi-tui';
+import { sliceByColumn, Text, visibleWidth } from '@earendil-works/pi-tui';
 import { formatStatusLabel } from '../state/i18n-bridge.ts';
 import { isTaskDetails, restoreTask } from '../state/replay.ts';
 import { selectTaskSubjectById } from '../state/selectors.ts';
@@ -59,6 +59,15 @@ export function overlayStatusGlyph(status: TaskStatus, theme: Theme): string {
   return theme.fg(status === 'need_you' ? 'error' : STATUS_COLOR[status], STATUS_GLYPH[status]);
 }
 
+function formatTaskRowSubject(subject: string): string {
+  const title = sanitizeTerminalText(subject);
+  const maxTitleWidth = 40; // Twenty fullwidth characters, including any ellipsis.
+  const ellipsis = '...';
+  return visibleWidth(title) > maxTitleWidth
+    ? `${sliceByColumn(title, 0, maxTitleWidth - ellipsis.length, true)}${ellipsis}`
+    : title;
+}
+
 /**
  * Format a single task row for the persistent overlay. The subject color
  * reflects task state while IDs and supporting metadata stay visually quiet.
@@ -71,7 +80,7 @@ export function formatOverlayTaskLine(t: Task, theme: Theme, showId: boolean): s
       : t.status === 'done' || t.status === 'deleted'
         ? 'muted'
         : 'text';
-  let subject = theme.fg(subjectColor, sanitizeTerminalText(t.subject));
+  let subject = theme.fg(subjectColor, formatTaskRowSubject(t.subject));
   if (t.status === 'done' || t.status === 'deleted') {
     subject = theme.strikethrough(subject);
   }
@@ -97,7 +106,7 @@ export function formatCommandTaskLine(t: Task): string {
       ? ` (${sanitizeTerminalText(t.activeForm)})`
       : '';
   const block = t.blockedBy?.length ? `    ⛓ ${t.blockedBy.map((id) => `#${id}`).join(',')}` : '';
-  return `  ${STATUS_GLYPH[t.status]} #${t.id} ${sanitizeTerminalText(t.subject)}${form}${block}`;
+  return `  ${STATUS_GLYPH[t.status]} #${t.id} ${formatTaskRowSubject(t.subject)}${form}${block}`;
 }
 
 // ---------------------------------------------------------------------------
