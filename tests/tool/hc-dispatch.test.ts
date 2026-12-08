@@ -45,56 +45,56 @@ it('collects native HC dispatches and attaches them atomically without changing 
   expect(latest.tasks[0]).toMatchObject({ status: 'need_you', needYou: 'Choose legacy versions' });
   commitState('lead', latest);
   setActiveRenderSession('lead');
-  expect(getRenderState(new Set(['reviewer', 'tester'])).tasks[0].activeForm).toBe(
-    'Choose legacy versi…',
-  );
+  expect(getRenderState().tasks[0].activeForm).toBe('Choose legacy ver...');
   const done = applyTaskMutation(latest, 'update', { id: 1, status: 'done' }).state;
   expect(done.tasks[0]).toMatchObject({ status: 'done' });
   expect(done.tasks[0].needYou).toBeUndefined();
   expect(done.hcDispatches?.map(({ taskId }) => taskId)).toEqual([1, 1, 1]);
 });
 
-it('shows only linked addresses with a successful latest dispatch and live working status', () => {
+it('displays explicitly recorded actions and falls back to activeForm when cleared', () => {
   const created = applyTaskMutation(EMPTY_STATE, 'create', {
     subject: 'Issue #22 Fix migration',
     activeForm: 'reviewing the patch',
   }).state;
-  const dispatched = [
-    launch('a', 't3c1', '1'),
-    launch('b', 't3r5', '1'),
-    launch('c', 't3idle', '1'),
-    launch('d', 't3failed', '1'),
-    launch('e', 't3failed', '1', false),
-    launch('f', 't3reused', '1'),
-    launch('g', 't3reused'),
-  ].reduce((state, event) => captureHcDispatch(state, event)!, created);
-  const working = new Set(['t3c1', 't3r5', 't3failed', 't3reused', 't3unrelated']);
-  commitState('lead', dispatched);
+  const observed = captureHcDispatch(created, launch('a', 't3c1', '1'))!;
+  expect(observed.tasks).toBe(created.tasks);
+  expect(observed.tasks[0].status).toBe('pending');
+
+  const activities = { t3c1: '读'.repeat(16) + '👩‍💻开始写完', t3r5: 'Run checks' };
+  const working = applyTaskMutation(observed, 'update', {
+    id: 1,
+    status: 'working',
+    agentActivity: activities,
+  }).state;
+  commitState('lead', working);
   setActiveRenderSession('lead');
 
-  expect(getRenderState(working).tasks[0].activeForm).toBe('t3c1, t3r5');
-  expect(getRenderState(new Set()).tasks[0].activeForm).toBe('reviewing the patch');
+  const activity = 't3c1: ' + '读'.repeat(16) + '👩‍💻..., t3r5: Run checks';
+  expect(getRenderState().tasks[0].activeForm).toBe(activity);
   expect(
-    buildToolResult(
-      'list',
-      {},
-      dispatched,
-      { kind: 'list', includeDeleted: false },
-      working,
-    ).content[0].text.split('\n')[0],
-  ).toBe('[working] #1 Issue #22 Fix migration (t3c1, t3r5)');
+    buildToolResult('list', {}, working, { kind: 'list', includeDeleted: false }).content[0].text,
+  ).toBe(`[working] #1 Issue #22 Fix migration (${activity})`);
+  expect(
+    applyTaskMutation(working, 'update', { id: 1, agentActivity: activities }).op,
+  ).toMatchObject({ changed: false });
+
+  const cleared = applyTaskMutation(working, 'update', { id: 1, agentActivity: {} }).state;
+  commitState('lead', cleared);
+  expect(getRenderState().tasks[0].activeForm).toBe('reviewing the patch');
+  expect(cleared.hcDispatches).toEqual(working.hcDispatches);
 });
 
 it('counts visible decision characters and keeps the full request available', () => {
-  const prefix = '请'.repeat(18) + '👩‍💻';
-  const request = prefix + '确认';
+  const prefix = '请'.repeat(16) + '👩‍💻';
+  const request = prefix + '确认部署';
   const created = applyTaskMutation(EMPTY_STATE, 'create', { subject: '修复旧存档迁移' }).state;
   const waiting = applyTaskMutation(created, 'update', { id: 1, needYou: request }).state;
   const get = applyTaskMutation(waiting, 'get', { id: 1 });
   commitState('lead', waiting);
   setActiveRenderSession('lead');
 
-  expect(getRenderState().tasks[0].activeForm).toBe(prefix + '…');
+  expect(getRenderState().tasks[0].activeForm).toBe(prefix + '...');
   expect(buildToolResult('get', {}, get.state, get.op).content[0].text).toContain(request);
 });
 
@@ -134,4 +134,34 @@ it('restores earlier pi-tasks and local HC tasks without changing their associat
     includeDeleted: false,
   }).details;
   expect(replay(upstream, local, { ...upstream, data: persisted })).toEqual(migrated);
+});
+
+it('replays a saved association from a retired task_dispatch call', () => {
+  const snapshot = {
+    type: 'custom',
+    customType: 'pi-tasks-state',
+    data: {
+      action: 'list',
+      params: {},
+      nextId: 2,
+      tasks: [{ id: 1, subject: 'Verify migration', status: 'working' }],
+      hcDispatches: [
+        {
+          id: 1,
+          callId: 'nested-hc-call',
+          taskId: 1,
+          address: 'reviewer',
+          summary: 'Check legacy saves',
+          delivery: 'started',
+        },
+      ],
+    },
+  };
+  const branch = [
+    snapshot,
+    { type: 'message', message: { role: 'toolResult', toolName: 'task_dispatch', details: {} } },
+  ];
+  const restored = replayFromBranch({ sessionManager: { getBranch: () => branch } });
+  expect(restored.tasks).toEqual(snapshot.data.tasks);
+  expect(restored.hcDispatches).toEqual(snapshot.data.hcDispatches);
 });

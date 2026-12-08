@@ -42,8 +42,8 @@ snapshots are saved.
   `pending`, `working`, or `need_you`; `○ Tasks (done/total)` dimmed once everything is
   done.
 - **Glyphs** display `○` for pending, `◐` for working, `!` for need_you, and `✓` for done. Done subjects render dim and struck through. Deleted tasks are hidden.
-- **Need you** tasks appear first with an error-colored `!` and an accent-colored title. The muted parentheses show up to 20 characters of the request, including any ellipsis. Use `task get` to read the full request.
-- **Working** tasks show the addresses of linked HC subagents currently working, separated by commas. If none are working, the row uses `activeForm` when available.
+- **Need you** tasks appear first with an error-colored `!` and an accent-colored title. The muted parentheses show up to 20 characters of the request, including `...` when truncated. Use `task get` to read the full request.
+- **Working** tasks show subagent actions entered through `task update`, for example `(t3c1: Edit save.ts, t3r5: Review patch)`. Each action is capped at 20 characters, including `...` when truncated. The row uses `activeForm` when `agentActivity` is empty.
 - **Dependencies** — appended as `⛓ #1,#2` when the task has a `blockedBy` set.
 - **`#id` prefix** — shown on every row only when at least one visible task
   carries a `blockedBy`. Without a `⛓ #N` anywhere, the per-row ids have nothing
@@ -51,7 +51,7 @@ snapshots are saved.
 - **Prefixes** — `├─` on each row, `└─` on the last one. A blank spacer line is
   always appended below the panel so it is not flush against the input box.
 
-Rows longer than the terminal width are truncated with `…`.
+Rows longer than the terminal width are truncated with `...`.
 
 ## Overflow
 

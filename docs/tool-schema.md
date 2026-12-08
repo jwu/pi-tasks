@@ -42,6 +42,7 @@ task({
   // update-only
   needYou?: string,                   // acceptance, ruling, or decision requested from the user
   dispatchIds?: number[],             // dispatches to assign to this task
+  agentActivity?: Record<string, string>, // replace displayed actions by subagent address
   addBlockedBy?: number[],            // additive merge into blockedBy
   removeBlockedBy?: number[],         // additive removal from blockedBy
 
@@ -67,6 +68,9 @@ the call commits. Create the prerequisite first, then the dependent with
 
 `update` merges `metadata` key by key into the existing record; passing `null`
 for a key removes it, and emptying the record drops the field entirely.
+`agentActivity` replaces the full set of displayed subagent actions. Pass `{}`
+to clear it and display `activeForm` again. The lead records status and progress
+with `task update`. Observed dispatches supply history and links.
 `addBlockedBy` and `removeBlockedBy` are additive — do not resend the whole
 array.
 
@@ -173,7 +177,7 @@ that it was a no-op instead of a fresh `Updated #N`.
 | `blockedBy: #N is another item in this batch; create the prerequisite first, then the dependent with blockedBy` | A `tasks[]` item naming a sibling that this call would assign. |
 | `id required for update` / `get` / `delete` | `id` omitted. |
 | `#N not found` | No task with that id. |
-| `update requires at least one mutable field: subject, description, activeForm, status, owner, metadata, addBlockedBy, removeBlockedBy, needYou, or dispatchIds` | `update` with only an `id`. |
+| `update requires at least one mutable field: subject, description, activeForm, status, owner, metadata, addBlockedBy, removeBlockedBy, needYou, dispatchIds, or agentActivity` | `update` with only an `id`. |
 | `illegal transition done → working` | Target status not reachable from the current one. |
 | `cannot block #N on itself` | `addBlockedBy` includes the task's own id. |
 | `addBlockedBy: #N not found` / `is deleted` | Unknown or tombstoned dependency. |
@@ -185,10 +189,8 @@ carries the bare message. Task state is unchanged.
 
 ## Prompt guidance
 
-The tool ships a `promptSnippet` and nine `promptGuidelines` bullets telling the
-model when to open a list, to create independent tasks in one `tasks[]` call,
-to keep exactly one task `working`, to mark work done immediately
-rather than in batches, never to complete a task with failing tests, and the
-literal `update {id, status}` call shape for changing a task's status. Both are
-overridable — see
-[configuration.md](./configuration.md#guidance).
+The tool ships a `promptSnippet` and `promptGuidelines` that tell the model when
+to open a task list, how to batch independent outcomes, how to link observed HC
+dispatches, and how to update progress, dependencies, and acceptance. The lead
+uses its orchestration tools for dispatch and messaging.
+[Configure the model guidance](./configuration.md#guidance).

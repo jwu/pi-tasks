@@ -87,7 +87,11 @@ describe('task calls made through codemode survive session replay (#290)', () =>
               name: 'hc_subagent',
               label: 'HC child',
               description: 'Test HC launch',
-              parameters: Type.Object({ name: Type.String(), task: Type.String() }),
+              parameters: Type.Object({
+                name: Type.String(),
+                task: Type.String(),
+                labels: Type.Optional(Type.Record(Type.String(), Type.String())),
+              }),
               async execute(_id, { name, task }) {
                 const details = {
                   terminal: { address: name, name },
@@ -124,6 +128,7 @@ describe('task calls made through codemode survive session replay (#290)', () =>
       model: faux.getModel(),
     });
     await session.bindExtensions({}); // fires session_start → pi-tasks replays the branch
+    expect(session.getAllTools().map(({ name }) => name)).not.toContain('task_dispatch');
     return session;
   }
 
@@ -136,8 +141,11 @@ describe('task calls made through codemode survive session replay (#290)', () =>
     fauxAssistantMessage(fauxToolCall(name, args));
   const codemode = (code: string) => toolCall('codemode', { code });
 
-  /** Run each turn's scripted tool calls, close, reopen from disk, and return a direct `task list`. */
-  async function listAfterResume(turns: ReturnType<typeof toolCall>[]): Promise<string> {
+  /** Run the scripted tool calls, reopen from disk, and return the text from a direct `task` read. */
+  async function readAfterResume(
+    turns: ReturnType<typeof toolCall>[],
+    query: JsonObject = { action: 'list' },
+  ): Promise<string> {
     const first = await openSession(SessionManager.create(cwd, sessionDir));
     for (const step of turns) {
       faux.setResponses([step, fauxAssistantMessage('done')]);
@@ -149,8 +157,8 @@ describe('task calls made through codemode survive session replay (#290)', () =>
 
     const resumed = await openSession(SessionManager.open(file, sessionDir));
     try {
-      faux.setResponses([toolCall('task', { action: 'list' }), fauxAssistantMessage('ok')]);
-      await resumed.prompt('list');
+      faux.setResponses([toolCall('task', query), fauxAssistantMessage('ok')]);
+      await resumed.prompt('read tasks');
       const listed = resumed.sessionManager
         .getBranch()
         .filter(
@@ -169,7 +177,7 @@ describe('task calls made through codemode survive session replay (#290)', () =>
   }
 
   it('restores tasks created and updated only through codemode', async () => {
-    const listed = await listAfterResume([
+    const listed = await readAfterResume([
       codemode(`
 await tools.task({ action: "create", subject: "Task A" });
 await tools.task({ action: "create", subject: "Task B" });
@@ -181,7 +189,7 @@ text("ok");`),
   });
 
   it('keeps a completion made through codemode after direct create + working calls', async () => {
-    const listed = await listAfterResume([
+    const listed = await readAfterResume([
       toolCall('task', { action: 'create', subject: 'Completion persistence test' }),
       toolCall('task', { action: 'update', id: 1, status: 'working' }),
       codemode(`text(await tools.task({ action: "update", id: 1, status: "done" }));`),
@@ -189,22 +197,27 @@ text("ok");`),
     expect(listed).toBe('[done] #1 Completion persistence test');
   });
 
-  it('keeps an optional task ID across concurrently dispatched HC children and a renewal', async () => {
-    const listed = await listAfterResume([
-      codemode(`
+  it('restores linked native HC launches, renewals and later attachments', async () => {
+    const observed = await readAfterResume(
+      [
+        codemode(`
 await tools.task({ action: "create", subject: "Validate migration" });
 await Promise.all([
-  tools.task_dispatch({ taskId: 1, name: "coder", task: "Implement migration" }),
-  tools.task_dispatch({ taskId: 1, name: "reviewer", task: "Review migration" }),
+  tools.hc_subagent({ name: "coder", task: "Implement migration", labels: { "pi-tasks.task-id": "1" } }),
+  tools.hc_subagent({ name: "reviewer", task: "[hc-task:1] Review migration" }),
 ]);
-await tools.task_dispatch({ taskId: 1, target: "reviewer", task: "Review the revision" });
-await tools.task_dispatch({ name: "scout", task: "Explore unrelated setup" });
-await tools.task({ action: "update", id: 1, needYou: "Choose legacy versions" });
+await tools.hc_renew({ target: "reviewer", task: "[hc-task:1] Review the revision" });
+await tools.hc_subagent({ name: "scout", task: "Check the old save format" });
+await tools.task({ action: "update", id: 1, status: "working", dispatchIds: [4], agentActivity: { reviewer: "Review migration" } });
 text("ok");`),
-    ]);
-    expect(listed.split('\n')[0]).toBe('[need_you] #1 Validate migration (Choose legacy versi…)');
-    expect(listed).toContain(
-      'Unassigned HC dispatches\nDispatch #4 · scout (scout) · started · Explore unrelated setup',
+      ],
+      { action: 'get', id: 1 },
     );
+    expect(observed.split('\n')[0]).toBe('#1 [working] Validate migration');
+    expect(observed).toContain('  reviewer: Review migration');
+    expect(observed).toContain('coder (coder) · started · Implement migration');
+    expect(observed).toContain('reviewer (reviewer) · started · Review migration');
+    expect(observed).toContain('Dispatch #3 · reviewer (reviewer) · started · Review the revision');
+    expect(observed).toContain('Dispatch #4 · scout (scout) · started · Check the old save format');
   });
 });

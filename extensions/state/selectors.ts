@@ -1,4 +1,4 @@
-import type { HcDispatch, Task, TaskStatus } from '../tool/types.ts';
+import type { Task, TaskStatus } from '../tool/types.ts';
 import { sanitizeTerminalText } from '../tool/sanitize.ts';
 import type { TaskState } from './state.ts';
 
@@ -7,41 +7,35 @@ export function selectVisibleTasks(state: TaskState): readonly Task[] {
   return state.tasks.filter((t) => t.status !== 'deleted');
 }
 
-const decisionLength = 20;
+const activityLength = 20;
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
+function shortenActivity(value: string): string {
+  const text = sanitizeTerminalText(value).trim();
+  const characters = Array.from(graphemes.segment(text), ({ segment }) => segment);
+  const ellipsis = '...';
+  return characters.length > activityLength
+    ? characters.slice(0, activityLength - ellipsis.length).join('') + ellipsis
+    : text;
+}
+
 /** Feed the row suffix through the activity field without mutating saved tasks. */
-export function projectTaskActivity(state: TaskState, workingHc?: ReadonlySet<string>): Task[] {
+export function projectTaskActivity(state: TaskState): Task[] {
   return state.tasks.map((task) => {
     if (task.status !== 'working' && task.status !== 'need_you') return task;
-    const activity = selectTaskActivity(state, task, workingHc);
+    const activity = selectTaskActivity(task);
     return activity === task.activeForm ? task : { ...task, activeForm: activity };
   });
 }
 
-export function selectTaskActivity(
-  state: TaskState,
-  task: Task,
-  workingHc?: ReadonlySet<string>,
-): string | undefined {
+export function selectTaskActivity(task: Task): string | undefined {
   if (task.status === 'need_you') {
-    if (!task.needYou) return;
-    const text = sanitizeTerminalText(task.needYou).trim();
-    const characters = Array.from(graphemes.segment(text), ({ segment }) => segment);
-    return characters.length > decisionLength
-      ? characters.slice(0, decisionLength - 1).join('') + '…'
-      : text;
+    return task.needYou ? shortenActivity(task.needYou) : undefined;
   }
-  if (!workingHc?.size) return task.activeForm;
-
-  const byAddress = new Map<string, HcDispatch>();
-  for (const dispatch of state.hcDispatches ?? []) byAddress.set(dispatch.address, dispatch);
-  const team = [...byAddress.values()]
-    .filter(
-      ({ taskId, address, delivery }) =>
-        taskId === task.id && delivery === 'started' && workingHc.has(address),
-    )
-    .map(({ address }) => address)
+  const team = Object.entries(task.agentActivity ?? {})
+    .map(([address, activity]) => [address, shortenActivity(activity)] as const)
+    .filter(([, activity]) => activity)
+    .map(([address, activity]) => `${address}: ${activity}`)
     .join(', ');
   return team || task.activeForm;
 }

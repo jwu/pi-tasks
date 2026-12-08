@@ -10,12 +10,10 @@ import type { HcDispatch, Task, TaskAction, TaskDetails, TaskMutationParams } fr
  * line. Used by the `list` content branch only — the overlay and `/tasks`
  * formatting paths use `view/format.ts` for richer presentations.
  */
-function formatListLine(t: Task, state: TaskState, workingHc?: ReadonlySet<string>): string {
+function formatListLine(t: Task): string {
   const block = t.blockedBy?.length ? ` ⛓ ${t.blockedBy.map((id) => `#${id}`).join(',')}` : '';
   const activity =
-    t.status === 'working' || t.status === 'need_you'
-      ? selectTaskActivity(state, t, workingHc)
-      : undefined;
+    t.status === 'working' || t.status === 'need_you' ? selectTaskActivity(t) : undefined;
   const form = activity ? ` (${sanitizeTerminalText(activity)})` : '';
   return `[${t.status}] #${t.id} ${sanitizeTerminalText(t.subject)}${form}${block}`;
 }
@@ -38,6 +36,9 @@ function formatGetLines(task: Task, state: TaskState): string {
   }
   if (task.owner) lines.push(`  owner: ${sanitizeTerminalText(task.owner)}`);
   if (task.needYou) lines.push(`  Need you: ${sanitizeTerminalText(task.needYou)}`);
+  for (const [address, activity] of Object.entries(task.agentActivity ?? {})) {
+    lines.push(`  ${address}: ${sanitizeTerminalText(activity)}`);
+  }
   for (const dispatch of state.hcDispatches ?? []) {
     if (dispatch.taskId === task.id) lines.push(`  ${formatDispatch(dispatch)}`);
   }
@@ -57,7 +58,7 @@ function formatDispatch(dispatch: HcDispatch): string {
  * The strings on each branch are byte-equivalent to pre-refactor `task.ts`
  * reducer output.
  */
-export function formatContent(op: Op, state: TaskState, workingHc?: ReadonlySet<string>): string {
+export function formatContent(op: Op, state: TaskState): string {
   switch (op.kind) {
     case 'create': {
       // Defensive — each `op.taskIds` entry resolves on the success path.
@@ -85,7 +86,7 @@ export function formatContent(op: Op, state: TaskState, workingHc?: ReadonlySet<
       let view = state.tasks;
       if (!op.includeDeleted) view = view.filter((t) => t.status !== 'deleted');
       if (op.statusFilter) view = view.filter((t) => t.status === op.statusFilter);
-      const lines = view.map((task) => formatListLine(task, state, workingHc));
+      const lines = view.map(formatListLine);
       if (!op.statusFilter) {
         const liveIds = new Set(
           state.tasks.filter((task) => task.status !== 'deleted').map(({ id }) => id),
@@ -117,9 +118,8 @@ export function buildToolResult(
   params: TaskMutationParams,
   state: TaskState,
   op: Op,
-  workingHc?: ReadonlySet<string>,
 ): { content: Array<{ type: 'text'; text: string }>; details: TaskDetails } {
-  const text = formatContent(op, state, workingHc);
+  const text = formatContent(op, state);
   const details: TaskDetails = {
     action,
     params: params as Record<string, unknown>,

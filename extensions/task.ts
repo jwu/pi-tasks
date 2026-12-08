@@ -23,7 +23,6 @@ import {
 } from './state/selectors.ts';
 import { applyTaskMutation, changesState } from './state/state-reducer.ts';
 import { commitState, getRenderState, getState, sid } from './state/store.ts';
-import { hasWorkingHcTask, readWorkingHcAddresses } from './tool/hc-activity.ts';
 import { prepareTaskArguments } from './tool/normalize-params.ts';
 import { buildToolResult } from './tool/response-envelope.ts';
 import {
@@ -67,8 +66,8 @@ export const DEFAULT_PROMPT_GUIDELINES: string[] = [
   'Use `task` for complex work with 3+ steps, when the user gives you a list of tasks, or when new instructions change separate deliverables. Skip it for trivial work and purely conversational requests.',
   'Create one task per independently verifiable outcome. Record the intended result, relevant scope, and acceptance evidence in description. Combine implementation, review, verification, and retry dispatches for the same outcome under one task; split only when outcomes can be delivered or verified independently.',
   'Reuse or update an existing task when the work still serves its outcome. Add a new task when the requested outcome changes enough to need independent tracking.',
-  'Mark a task working before starting work. Set activeForm to a short phrase naming the concrete step underway (e.g. “testing legacy saves” or “正在验证旧存档”) and update it when the step changes. Independent tasks can run in parallel. Mark a task done as soon as the lead has verified its acceptance criteria.',
-  "When dispatching HC work that contributes to a tracked outcome, use `task_dispatch` with the matching taskId. Use the same ID for all agents contributing to that outcome. Supply each agent's own self-contained brief. Omit taskId or use the native HC tools for standalone dispatches. Use `task list` to find previously unassigned dispatches and `task update` with dispatchIds to attach them.",
+  'Mark a task working before starting work. Set activeForm to a short phrase naming the concrete step underway (e.g. “testing legacy saves” or “正在验证旧存档”) and update it when the step changes. Independent tasks can run in parallel. Use task update with agentActivity to record short actions by subagent address when they report progress. Supply the full set of actions to display, and clear it with {} when using activeForm again. Mark a task done as soon as the lead has verified its acceptance criteria.',
+  'Use the orchestration tools directly to dispatch or message subagents. The task board observes HC launches and renewals. Link a launch with labels: {"pi-tasks.task-id": "1"}, or start a launch or renewal brief with "[hc-task:1]", using the matching task ID. Use the same ID for all dispatches serving that outcome. Use task list to find unassigned dispatches, task update with dispatchIds to attach them, and task get to review the linked attempts.',
   'Before asking the user to accept an outcome, resolve a disagreement, choose a name or scope, or approve a next step for a tracked task, first update that task to need_you and put a short, actionable request in needYou (e.g. “Choose save formats”). Keep the request within 20 characters when possible. The UI shows a 20-character preview and task get shows the full request. Do this before calling ask_user or asking in chat, including when ending a turn with a handoff for acceptance. Writing “waiting for the user” in activeForm or description leaves the status unchanged.',
   'For example, call task with {"action":"update","id":3,"status":"need_you","needYou":"Choose the name to use for the save migration"} before presenting the options. Keep the task in need_you across unrelated reports or turns until the user resolves the request. After their answer, move it to working if work continues or done if the outcome was accepted. A child report does not establish acceptance.',
   'Task statuses are pending, working, need_you, done, and deleted. Use blockedBy for dependencies on other tasks.',
@@ -85,7 +84,7 @@ export function registerTaskTool(pi: ExtensionAPI): void {
     name: TOOL_NAME,
     label: TOOL_LABEL,
     description:
-      'Track independently verifiable work. Actions: create (one task or several via tasks[]), update (fields, status, blockers, needYou, or HC dispatchIds), list, get, delete, and clear. Before requesting a user decision, ruling, approval, or acceptance, set the corresponding task to need_you and write the exact request in needYou. Use task_dispatch with a taskId to link one or more HC subagents to the same task.',
+      'Track independently verifiable work. Actions: create (one task or several via tasks[]), update (fields, status, blockers, needYou, agentActivity, or HC dispatchIds), list, get, delete, and clear. Before requesting a user decision, ruling, approval, or acceptance, set the corresponding task to need_you and write the exact request in needYou. Use dispatchIds to link observed HC dispatches to a task. Update progress and acceptance as the lead verifies results.',
     promptSnippet: guidance.promptSnippet ?? DEFAULT_PROMPT_SNIPPET,
     promptGuidelines: guidance.promptGuidelines ?? DEFAULT_PROMPT_GUIDELINES,
     parameters: TaskParamsSchema,
@@ -99,16 +98,11 @@ export function registerTaskTool(pi: ExtensionAPI): void {
         params as TaskMutationParams,
       );
       commitState(sid(ctx), result.state);
-      const workingHc =
-        result.op.kind === 'list' && hasWorkingHcTask(result.state)
-          ? await readWorkingHcAddresses(_signal)
-          : undefined;
       const toolResult = buildToolResult(
         params.action,
         params as TaskMutationParams,
         result.state,
         result.op,
-        workingHc,
       );
       // Persist the snapshot as a custom entry on the calling session's branch, however the
       // tool was reached: a call made through another tool (`ctx.executeTool`, e.g. codemode)
@@ -154,10 +148,9 @@ export function registerTasksCommand(pi: ExtensionAPI): void {
         ctx.ui.notify(t('command.no_tasks', MSG_NO_TASKS), 'info');
         return;
       }
-      const workingHc = hasWorkingHcTask(state) ? await readWorkingHcAddresses() : undefined;
       const groups = selectTasksByStatus({
         ...state,
-        tasks: projectTaskActivity(state, workingHc),
+        tasks: projectTaskActivity(state),
       });
       const counts = selectTaskCounts(state);
 

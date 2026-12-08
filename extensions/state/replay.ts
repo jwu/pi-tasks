@@ -31,6 +31,16 @@ function isTask(value: unknown): value is StoredTask {
     STORED_STATUSES.has(t.status) &&
     optional(t.description, isString) &&
     optional(t.activeForm, isString) &&
+    optional(
+      t.agentActivity,
+      (v) =>
+        typeof v === 'object' &&
+        v !== null &&
+        !Array.isArray(v) &&
+        Object.entries(v).every(
+          ([address, activity]) => /^[a-zA-Z0-9_-]+$/.test(address) && isString(activity),
+        ),
+    ) &&
     optional(t.owner, isString) &&
     optional(t.needYou, isString) &&
     optional(t.blockedBy, (v) => Array.isArray(v) && v.every((id) => Number.isSafeInteger(id))) &&

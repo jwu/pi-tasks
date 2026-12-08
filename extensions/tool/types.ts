@@ -58,6 +58,7 @@ export interface Task {
   owner?: string;
   metadata?: Record<string, unknown>;
   needYou?: string;
+  agentActivity?: Record<string, string>;
 }
 
 export interface HcDispatch {
@@ -115,6 +116,7 @@ export interface TaskMutationParams {
   includeDeleted?: boolean;
   needYou?: string;
   dispatchIds?: number[];
+  agentActivity?: Record<string, string>;
   /** Batch create items. One-of with `subject` on `create`. */
   tasks?: CreateTaskInput[];
 }
@@ -204,6 +206,13 @@ export const TaskParamsSchema = Type.Object({
   id: Type.Optional(
     Type.Number({
       description: 'Task id (required for update, get, delete)',
+    }),
+  ),
+  agentActivity: Type.Optional(
+    Type.Record(Type.String({ pattern: '^[a-zA-Z0-9_-]+$' }), Type.String({ minLength: 1 }), {
+      additionalProperties: false,
+      description:
+        'Replace the displayed subagent actions (update only), keyed by address. Use short phrases, up to 20 characters. Pass {} to clear the actions and show activeForm.',
     }),
   ),
   includeDeleted: Type.Optional(

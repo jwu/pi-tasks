@@ -124,7 +124,8 @@ function taskChanged(before: Task, after: Task): boolean {
     before.activeForm !== after.activeForm ||
     before.owner !== after.owner ||
     !sameNumberList(before.blockedBy, after.blockedBy) ||
-    !sameRecord(before.metadata, after.metadata)
+    !sameRecord(before.metadata, after.metadata) ||
+    !sameRecord(before.agentActivity, after.agentActivity)
   );
 }
 
@@ -144,6 +145,9 @@ export function applyTaskMutation(
 ): ApplyResult {
   if (action !== 'update' && (params.needYou !== undefined || params.dispatchIds !== undefined)) {
     return errorResult(state, 'needYou and dispatchIds are update fields');
+  }
+  if (action !== 'update' && params.agentActivity !== undefined) {
+    return errorResult(state, 'agentActivity is an update field');
   }
   switch (action) {
     case 'create': {
@@ -218,13 +222,14 @@ export function applyTaskMutation(
         params.owner !== undefined ||
         params.metadata !== undefined ||
         params.needYou !== undefined ||
+        params.agentActivity !== undefined ||
         (params.dispatchIds && params.dispatchIds.length > 0) ||
         (params.addBlockedBy && params.addBlockedBy.length > 0) ||
         (params.removeBlockedBy && params.removeBlockedBy.length > 0);
       if (!hasMutation)
         return errorResult(
           state,
-          'update requires at least one mutable field: subject, description, activeForm, status, owner, metadata, addBlockedBy, removeBlockedBy, needYou, or dispatchIds',
+          'update requires at least one mutable field: subject, description, activeForm, status, owner, metadata, addBlockedBy, removeBlockedBy, needYou, dispatchIds, or agentActivity',
         );
 
       const needYou = params.needYou?.trim();
@@ -297,6 +302,13 @@ export function applyTaskMutation(
       if (params.subject !== undefined) updated.subject = params.subject;
       if (params.description !== undefined) updated.description = params.description;
       if (params.activeForm !== undefined) updated.activeForm = params.activeForm;
+      if (params.agentActivity !== undefined) {
+        const activities = Object.entries(params.agentActivity)
+          .map(([address, activity]) => [address, activity.trim()] as const)
+          .filter(([, activity]) => activity.length > 0);
+        if (activities.length) updated.agentActivity = Object.fromEntries(activities);
+        else delete updated.agentActivity;
+      }
       if (params.owner !== undefined) updated.owner = params.owner;
       if (newStatus === 'need_you') updated.needYou = request;
       else delete updated.needYou;

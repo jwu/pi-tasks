@@ -1,6 +1,6 @@
 {
   "name": "@johnnywu/pi-tasks",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "A task board for Pi with optional Herdr Core subagent assignments.",
   "type": "module",
   "keywords": ["pi-package", "pi", "herdr", "extension", "task"],

@@ -34,7 +34,7 @@ import {
   sid,
 } from './state/store.ts';
 import { registerTasksCommand, registerTaskTool, TOOL_NAME } from './task.ts';
-import { isHcDispatchTool, registerHcDispatch } from './tool/hc-dispatch.ts';
+import { isHcDispatchTool, registerHcDispatchObserver } from './tool/hc-dispatch.ts';
 import type { TaskOverlay } from './task-overlay.ts';
 
 type I18nLoader = {
@@ -157,7 +157,7 @@ export default function (
   }
 
   registerTaskTool(pi);
-  registerHcDispatch(pi);
+  registerHcDispatchObserver(pi);
   registerTasksCommand(pi);
 
   // Collapse/expand hotkey for the task overlay. The key is resolved once at
@@ -274,12 +274,7 @@ export default function (
   // (branch is stale — message_end runs after tool_execution_end).
   pi.on('tool_execution_end', async (event) => {
     if (event.isError) return;
-    if (
-      event.toolName !== TOOL_NAME &&
-      event.toolName !== 'task_dispatch' &&
-      !isHcDispatchTool(event.toolName)
-    )
-      return;
+    if (event.toolName !== TOOL_NAME && !isHcDispatchTool(event.toolName)) return;
     try {
       await updateTaskOverlay();
     } catch (e) {

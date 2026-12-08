@@ -179,7 +179,7 @@ describe('applyTaskMutation — update', () => {
     expect(result.op).toEqual({
       kind: 'error',
       message:
-        'update requires at least one mutable field: subject, description, activeForm, status, owner, metadata, addBlockedBy, removeBlockedBy, needYou, or dispatchIds',
+        'update requires at least one mutable field: subject, description, activeForm, status, owner, metadata, addBlockedBy, removeBlockedBy, needYou, dispatchIds, or agentActivity',
     });
   });
 

@@ -14,7 +14,7 @@ Restart Pi or run `/reload`, then use `/tasks` to view the board. Press `Ctrl+Sh
 ```text
 ● Tasks (1/3)
 ├─ ✓ Reproduce the migration problem
-├─ ◐ Fix save migration (t3c1, t3r5)
+├─ ◐ Fix save migration (t3c1: Edit save.ts, t3r5: Run command)
 └─ ○ Verify old save formats
 ```
 
@@ -30,24 +30,24 @@ Write task text in the language of the user’s request unless they specify a pr
 
 Use the original GitHub title when the task tracks a specific issue or pull request, such as `Issue #252 Fix save migration` or `PR #254 Validate legacy saves`. If the GitHub item is created later, update the existing task’s `subject` to keep its ID and dispatches.
 
-A working task shows only the addresses of its linked HC subagents currently working, as in `Fix save migration (t3c1, t3r5)`. A working task without active subagents uses `activeForm`. A `need_you` row shows only the request in parentheses, up to 20 characters including the ellipsis. Use `task get` to read the full request.
+A working task shows the actions recorded in `agentActivity`, for example `t3c1: Edit save.ts`. Each action is capped at 20 characters, including `...` when truncated. A working task with no recorded actions uses `activeForm`. A `need_you` row shows only the request in parentheses, up to 20 characters including `...` when truncated. Use `task get` to read the full request.
 
 ## Tracked HC work
 
-Create one task for each outcome the lead can independently verify. Use `description` to record its scope and acceptance evidence and `blockedBy` to link prerequisite tasks. In a Herdr Core terminal, `task_dispatch` uses the `hc_subagent` and `hc_renew` tools supplied by `pi-herdr-agents`.
+Create one task for each outcome the lead can independently verify. Use `description` to record its scope and acceptance evidence and `blockedBy` to link prerequisite tasks. In a Herdr Core terminal, the lead calls `pi-herdr-agents` tools directly. `pi-tasks` records the results of `hc_subagent` and `hc_renew` and can link them to the tracked outcome.
 
 | Tool call | Purpose |
 | --- | --- |
 | `task({ action: "create", subject: "Fix save migration", description: "Validate both old and new save formats" })` | Create the outcome. Assume it returns `Created #1`. |
-| `task_dispatch({ taskId: 1, name: "coder", task: "Implement the migration change and report test results." })` | Start a child and attach its dispatch to task `#1`. |
-| `task_dispatch({ taskId: 1, name: "reviewer", task: "Review the change and verify the migration evidence." })` | Attach a second child to the same outcome. Use `target` instead of `name` to renew an existing child. |
+| `hc_subagent({ name: "reviewer", task: "Verify the migration evidence.", labels: { "pi-tasks.task-id": "1" } })` | Start the reviewer and link the observed dispatch to task `#1`. |
+| `hc_renew({ target: "reviewer", task: "[hc-task:1] Review the revised migration evidence." })` | Renew the reviewer and link this attempt to the same outcome. |
 | `task({ action: "update", id: 1, status: "need_you", needYou: "Choose save formats" })` | Show the decision preview on the task row. |
-| `task({ action: "update", id: 1, status: "working", activeForm: "testing legacy saves" })` | Resume work and show the current step. |
+| `task({ action: "update", id: 1, status: "working", agentActivity: { t3c1: "检查旧存档", t3r5: "Review patch" } })` | Record the actions currently reported by the subagents. |
 | `task({ action: "update", id: 1, status: "done" })` | Close the task after the lead verifies its outcome. |
 
-`taskId` is optional. Use `task({ action: "list" })` to find unassigned dispatches and `task({ action: "update", id: 1, dispatchIds: [2, 3] })` to attach them. Native `hc_subagent` calls can also provide `labels: { "pi-tasks.task-id": "1" }`.
+Use `task({ action: "list" })` to find unassigned dispatches and `task({ action: "update", id: 1, dispatchIds: [2, 3] })` to attach them. The `[hc-task:1]` prefix also works in `hc_subagent` briefs. Use `hc_send` for follow-up instructions and `task update` to record progress or acceptance after reviewing the reply.
 
-A confirmed linked dispatch moves a pending task to `working`. `task get` lists individual attempts and their delivery results. `need_you` tasks show `!` and appear first in the panel. `/tasks` lists them in their own group. Deleted tasks are hidden.
+The lead sets task status and progress with `task update`. Each `agentActivity` update replaces the displayed set of actions. Pass `{}` to clear it and show `activeForm`. `task get` lists individual attempts and their delivery results. `need_you` tasks show `!` and appear first in the panel. `/tasks` lists them in their own group. Deleted tasks are hidden.
 
 The task list belongs to the current Pi session branch and is restored after `/reload` and compaction. The extension can also read snapshots written by earlier versions.
 

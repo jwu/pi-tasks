@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.3.0
+
+- Remove `task_dispatch`. Call `hc_subagent` or `hc_renew` directly. The task board records those dispatches as history.
+- Record task status and subagent actions explicitly through `task update`. HC dispatches no longer change task status, and the board no longer polls HC or reads child sessions.
+- Show recorded actions by subagent address. Each action fits in 20 characters, including `...` when truncated.
+
 ## 0.2.2
 
 - Standardize task titles, progress labels, and requests for user input.
