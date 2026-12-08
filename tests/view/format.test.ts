@@ -20,7 +20,7 @@ function task(overrides: Partial<Task> = {}): Task {
 
 describe('formatOverlayTaskLine — semantic color hierarchy', () => {
   it('keeps pending subjects primary while rendering IDs quietly', () => {
-    expect(formatOverlayTaskLine(task(), recordingTheme, true)).toBe(
+    expect(formatOverlayTaskLine(task(), recordingTheme)).toBe(
       '<dim>○</dim> <dim>#1</dim> <text>quiet task</text>',
     );
   });
@@ -30,7 +30,6 @@ describe('formatOverlayTaskLine — semantic color hierarchy', () => {
       formatOverlayTaskLine(
         task({ status: 'working', activeForm: 'Working', blockedBy: [2, 3] }),
         recordingTheme,
-        true,
       ),
     ).toBe(
       '<warning>◐</warning> <dim>#1</dim> <accent>quiet task</accent> <muted>(Working)</muted> <muted>⛓ #2,#3</muted>',
@@ -42,7 +41,6 @@ describe('formatOverlayTaskLine — semantic color hierarchy', () => {
       formatOverlayTaskLine(
         task({ status: 'need_you', activeForm: 'Confirm scope' }),
         recordingTheme,
-        true,
       ),
     ).toBe(
       '<error>!</error> <dim>#1</dim> <accent>quiet task</accent> <muted>(Confirm scope)</muted>',
@@ -50,8 +48,8 @@ describe('formatOverlayTaskLine — semantic color hierarchy', () => {
   });
 
   it('mutes and strikes done subjects', () => {
-    expect(formatOverlayTaskLine(task({ status: 'done' }), recordingTheme, false)).toBe(
-      '<success>✓</success> <strike><muted>quiet task</muted></strike>',
+    expect(formatOverlayTaskLine(task({ status: 'done' }), recordingTheme)).toBe(
+      '<success>✓</success> <dim>#1</dim> <strike><muted>quiet task</muted></strike>',
     );
   });
 });
@@ -69,7 +67,7 @@ describe('task row titles', () => {
     ['A一二三四五六七八九十一二三四五六七八九十', 'A一二三四五六七八九十一二三四五六七八...'],
   ])('formats %s before the activity description', (subject, expected) => {
     const working = task({ subject, status: 'working', activeForm: 'Reviewing' });
-    expect(formatOverlayTaskLine(working, recordingTheme, false)).toContain(
+    expect(formatOverlayTaskLine(working, recordingTheme)).toContain(
       `<accent>${expected}</accent> <muted>(Reviewing)</muted>`,
     );
     expect(formatCommandTaskLine(working)).toBe(`  ◐ #1 ${expected} (Reviewing)`);
@@ -82,8 +80,9 @@ describe('formatOverlayTaskLine — terminal control characters', () => {
       formatOverlayTaskLine(
         task({ status: 'working', subject: 'quiet\u001b[2Jtask', activeForm: 'Work\u009bcing' }),
         recordingTheme,
-        false,
       ),
-    ).toBe('<warning>◐</warning> <accent>quiettask</accent> <muted>(Working)</muted>');
+    ).toBe(
+      '<warning>◐</warning> <dim>#1</dim> <accent>quiettask</accent> <muted>(Working)</muted>',
+    );
   });
 });

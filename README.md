@@ -13,9 +13,9 @@ Restart Pi or run `/reload`, then use `/tasks` to view the board. Press `Ctrl+Sh
 
 ```text
 ● Tasks (1/3)
-├─ ✓ Reproduce the migration problem
-├─ ◐ Fix save migration (t3c1: Edit save.ts, t3r5: Run command)
-└─ ○ Verify old save formats
+├─ ○ #3 Verify old save formats
+├─ ◐ #2 Fix save migration (t3c1: Edit save.ts, t3r5: Run command)
+└─ ✓ #1 Reproduce the migration problem
 ```
 
 ## Task titles and progress
@@ -53,7 +53,7 @@ Create one task for each outcome the lead can independently verify. Use `descrip
 
 Use `task({ action: "list" })` to find unassigned dispatches and `task({ action: "update", id: 1, dispatchIds: [2, 3] })` to attach them. The `[hc-task:1]` prefix also works in `hc_subagent` briefs. Use `hc_send` for follow-up instructions and `task update` to record progress or acceptance after reviewing the reply.
 
-The lead sets task status and progress with `task update`. Each `agentActivity` update replaces the displayed set of actions. Pass `{}` to clear it and show `activeForm`. `task get` lists individual attempts and their delivery results. `need_you` tasks show `!` and appear first in the panel. `/tasks` lists them in their own group. Deleted tasks are hidden.
+The lead sets task status and progress with `task update`. Each `agentActivity` update replaces the displayed set of actions. Pass `{}` to clear it and show `activeForm`. `task get` lists individual attempts and their delivery results. The panel shows task IDs and lists the newest tasks first. `need_you` tasks show `!` and get priority when the panel runs out of space. `/tasks` lists them in their own group. Deleted tasks are hidden.
 
 The task list belongs to the current Pi session branch and is restored after `/reload` and compaction. The extension can also read snapshots written by earlier versions.
 

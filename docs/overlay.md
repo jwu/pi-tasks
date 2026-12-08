@@ -31,23 +31,21 @@ snapshots are saved.
 
 ```
 ● Tasks (2/5)
-├─ ✓ Create DemoTask domain entity
-├─ ✓ Create IDemoTaskRepository interface
-├─ ◐ Create DemoTaskRepository (creating the repository)
-├─ ○ Register DI bindings
-└─ ○ Add integration tests
+├─ ○ #5 Add integration tests
+├─ ○ #4 Register DI bindings
+├─ ◐ #3 Create DemoTaskRepository (creating the repository)
+├─ ✓ #2 Create IDemoTaskRepository interface
+└─ ✓ #1 Create DemoTask domain entity
 ```
 
 - **Heading** — `● Tasks (done/total)` in the accent color while any task is
   `pending`, `working`, or `need_you`; `○ Tasks (done/total)` dimmed once everything is
   done.
 - **Glyphs** display `○` for pending, `◐` for working, `!` for need_you, and `✓` for done. Done subjects render dim and struck through. Deleted tasks are hidden.
-- **Need you** tasks appear first with an error-colored `!` and an accent-colored title. The muted parentheses show up to 20 characters of the request, including `...` when truncated. Use `task get` to read the full request.
+- **Need you** tasks appear with an error-colored `!` and an accent-colored title. The muted parentheses show up to 20 characters of the request, including `...` when truncated. Use `task get` to read the full request.
 - **Working** tasks show subagent actions entered through `task update`, for example `(t3c1: Edit save.ts, t3r5: Review patch)`. Each action is capped at 20 characters, including `...` when truncated. The row uses `activeForm` when `agentActivity` is empty.
 - **Dependencies** — appended as `⛓ #1,#2` when the task has a `blockedBy` set.
-- **`#id` prefix** — shown on every row only when at least one visible task
-  carries a `blockedBy`. Without a `⛓ #N` anywhere, the per-row ids have nothing
-  to point at, so they are omitted.
+- **`#id` prefix** appears on every task row. Higher IDs appear first.
 - **Prefixes** — `├─` on each row, `└─` on the last one. A blank spacer line is
   always appended below the panel so it is not flush against the input box.
 
@@ -59,11 +57,9 @@ The content-row budget is `maxWidgetLines` (default `12`), and the heading count
 against it. When there are more tasks than fit:
 
 1. one row is reserved for the summary line;
-2. done tasks are dropped first, newest first — the oldest done rows
-   are the last done rows to go;
-3. if the unfinished tasks alone still overflow, the tail of that list is
-   truncated;
-4. the last row becomes `+N more (X done, Y pending)`.
+2. done tasks are dropped first, starting with the oldest;
+3. if the unfinished tasks still overflow, user requests get priority and the oldest tasks within each priority are dropped first;
+4. the remaining task rows appear newest first, followed by the summary row `+N more (X done, Y pending)`.
 
 Use Pi's tool-output expansion shortcut (`ctrl+o` by default) to expand the
 widget and show every task. Collapsing Pi's tool output reapplies the configured
@@ -98,21 +94,20 @@ Pi's fullscreen mode; a host without it simply never delivers the click.
 
 ## `/tasks`
 
-`/tasks` prints the whole list grouped by status, independent of the overlay's
-row budget and auto-hiding:
+`/tasks` prints the whole list grouped by status, newest first within each group, independent of the overlay's row budget and auto-hiding.
 
 ```
 2/7 done · 1 working · 4 pending
 ── Pending ──
-  ○ #4 Register DI bindings
-  ○ #5 Add integration tests    ⛓ #4
-  ○ #6 Wire up the HTTP endpoint
   ○ #7 Update the API docs
+  ○ #6 Wire up the HTTP endpoint
+  ○ #5 Add integration tests    ⛓ #4
+  ○ #4 Register DI bindings
 ── Working ──
   ◐ #3 Create DemoTaskRepository (creating the repository)
 ── Done ──
-  ✓ #1 Create DemoTask domain entity
   ✓ #2 Create IDemoTaskRepository interface
+  ✓ #1 Create DemoTask domain entity
 ```
 
 The header omits any count that is zero. Sections appear only when they have

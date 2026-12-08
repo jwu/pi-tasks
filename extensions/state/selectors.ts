@@ -7,6 +7,10 @@ export function selectVisibleTasks(state: TaskState): readonly Task[] {
   return state.tasks.filter((t) => t.status !== 'deleted');
 }
 
+function newestFirst(a: Task, b: Task): number {
+  return b.id - a.id;
+}
+
 const activityLength = 20;
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
@@ -52,7 +56,7 @@ export interface TasksByStatus {
   done: readonly Task[];
 }
 export function selectTasksByStatus(state: TaskState): TasksByStatus {
-  const visible = selectVisibleTasks(state);
+  const visible = selectVisibleTasks(state).toSorted(newestFirst);
   return {
     pending: visible.filter((t) => t.status === 'pending'),
     inProgress: visible.filter((t) => t.status === 'working'),
@@ -82,15 +86,6 @@ export function selectTaskCounts(state: TaskState): TaskCounts {
 }
 
 /**
- * Whether any visible task carries a `blockedBy` reference. The overlay uses
- * this to gate the `#id` prefix on per-task rows — without at least one
- * `⛓ #N` suffix, the per-row id has no anchor.
- */
-export function selectShowTaskIds(state: TaskState): boolean {
-  return selectVisibleTasks(state).some((t) => t.blockedBy?.length || t.needYou);
-}
-
-/**
  * Resolve a task's subject by id from the live state for renderCall's
  * accent label. `undefined` when the id is unknown — caller falls back to
  * `#id` plain rendering.
@@ -99,12 +94,14 @@ export function selectTaskSubjectById(state: TaskState, id: number): string | un
   return state.tasks.find((t) => t.id === id)?.subject;
 }
 
+function overlayPriority(task: Task): number {
+  if (task.status === 'need_you') return 0;
+  return task.status === 'done' ? 2 : 1;
+}
+
 /**
- * Overlay layout decision. Encapsulates the "drop done first, then
- * truncate non-done tail" rule. `budget` is the body-slot count (caller passes
- * `getMaxWidgetLines() - 1` to reserve the heading row); on overflow the
- * selector reserves one more slot internally for the summary row. Returns
- * the visible task slice plus the overflow summary parts.
+ * Show newest tasks first. When the body overflows, reserve a summary row
+ * and keep user requests first, then other unfinished tasks, then done tasks.
  */
 export interface OverlayLayout {
   visible: readonly Task[];
@@ -112,30 +109,19 @@ export interface OverlayLayout {
   truncatedTail: number;
 }
 export function selectOverlayLayout(state: TaskState, budget: number): OverlayLayout {
-  const visibleTasks = selectVisibleTasks(state);
-  const all = [
-    ...visibleTasks.filter((t) => t.status === 'need_you'),
-    ...visibleTasks.filter((t) => t.status !== 'need_you'),
-  ];
+  const all = selectVisibleTasks(state).toSorted(newestFirst);
   if (all.length <= budget) {
     return { visible: all, hiddenCompleted: 0, truncatedTail: 0 };
   }
-  const innerBudget = budget - 1;
-  const nonCompleted = all.filter((t) => t.status !== 'done');
-  const totalCompleted = all.length - nonCompleted.length;
-  if (nonCompleted.length <= innerBudget) {
-    const kept = new Set<Task>(nonCompleted);
-    for (const t of all) {
-      if (kept.size >= innerBudget) break;
-      if (t.status === 'done') kept.add(t);
-    }
-    const visible = all.filter((t) => kept.has(t));
-    const shownCompleted = visible.filter((t) => t.status === 'done').length;
-    return { visible, hiddenCompleted: totalCompleted - shownCompleted, truncatedTail: 0 };
-  }
-  const visible = nonCompleted.slice(0, innerBudget);
-  const truncatedTail = nonCompleted.length - innerBudget;
-  return { visible, hiddenCompleted: totalCompleted, truncatedTail };
+  const visible = all
+    .toSorted((a, b) => overlayPriority(a) - overlayPriority(b))
+    .slice(0, Math.max(0, budget - 1))
+    .sort(newestFirst);
+  const hiddenCompleted =
+    all.filter((t) => t.status === 'done').length -
+    visible.filter((t) => t.status === 'done').length;
+  const truncatedTail = all.length - visible.length - hiddenCompleted;
+  return { visible, hiddenCompleted, truncatedTail };
 }
 
 /**

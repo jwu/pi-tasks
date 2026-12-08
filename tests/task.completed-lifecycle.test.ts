@@ -103,7 +103,7 @@ describe('done task visibility', () => {
         undefined as never,
         ctx,
       );
-    expect(widget.render(100).join('\n')).toContain('✓ Active task');
+    expect(widget.render(100).join('\n')).toContain('✓ #3 Active task');
   });
   it('hides displayed completions when the foreground session starts its next agent run', async () => {
     const { emit, widget } = await completedParent();
@@ -127,10 +127,10 @@ describe('done task visibility', () => {
 
     await update('working');
     const reopened = mount(parent.ui);
-    expect(reopened.render(100).join('\n')).toContain('◐ finished parent task');
+    expect(reopened.render(100).join('\n')).toContain('◐ #1 finished parent task');
 
     await update('done');
-    expect(reopened.render(100).join('\n')).toContain('✓ finished parent task');
+    expect(reopened.render(100).join('\n')).toContain('✓ #1 finished parent task');
     await emit('agent_start');
     expect(parent.ui.setWidget).toHaveBeenLastCalledWith('pi-tasks', undefined);
   });

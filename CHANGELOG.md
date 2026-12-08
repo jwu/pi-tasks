@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.3.3
+
+- Always show task IDs in the panel and list newer tasks first. `/tasks` lists newer tasks first within each status group.
+
 ## 0.3.2
 
 - Limit task titles in the panel and `/tasks` to 40 terminal columns (20 full-width characters), including `...` when truncated.

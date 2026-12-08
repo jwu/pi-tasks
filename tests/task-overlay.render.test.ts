@@ -64,24 +64,26 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('prioritizes the user request when the overlay is full', async () => {
-  writeConfigFile(JSON.stringify({ maxWidgetLines: 3 }));
+it('keeps an older user request when the overlay overflows and renders newest first', async () => {
+  writeConfigFile(JSON.stringify({ maxWidgetLines: 4 }));
   const { widget } = await setup([
     {
       action: 'create',
       tasks: [
-        { subject: 'First' },
-        { subject: 'Second' },
         { subject: 'Review patch' },
+        { subject: 'Second' },
+        { subject: 'Third' },
+        { subject: 'Newest' },
         { subject: 'Removed' },
       ],
     },
-    { action: 'update', id: 3, status: 'need_you', needYou: 'Accept the patch' },
-    { action: 'delete', id: 4 },
+    { action: 'update', id: 1, status: 'need_you', needYou: 'Accept the patch' },
+    { action: 'delete', id: 5 },
   ]);
   const lines = widget.render(200);
-  expect(lines[1]).toContain('! #3 Review patch (Accept the patch)');
-  expect(lines[2]).toContain('2 pending');
+  expect(lines[1]).toContain('○ #4 Newest');
+  expect(lines[2]).toContain('! #1 Review patch (Accept the patch)');
+  expect(lines[3]).toContain('2 pending');
   expect(lines.join('\n')).not.toContain('Removed');
 });
 
@@ -110,8 +112,8 @@ describe('TaskOverlay — heading', () => {
   });
 });
 
-describe('TaskOverlay — natural-order rendering (no overflow)', () => {
-  it("renders one line per visible task plus heading, last row uses '└─'", async () => {
+describe('TaskOverlay — numbered rows', () => {
+  it('renders every task with its ID in descending order', async () => {
     const { widget } = await setup([
       { action: 'create', subject: 'a' },
       { action: 'create', subject: 'b' },
@@ -119,9 +121,9 @@ describe('TaskOverlay — natural-order rendering (no overflow)', () => {
     ]);
     const lines = widget.render(200);
     expect(lines).toHaveLength(5); // heading + 3 + trailing spacer
-    expect(lines[1]).toContain('├─');
-    expect(lines[2]).toContain('├─');
-    expect(lines[3]).toContain('└─');
+    expect(lines[1]).toContain('├─ ○ #3 c');
+    expect(lines[2]).toContain('├─ ○ #2 b');
+    expect(lines[3]).toContain('└─ ○ #1 a');
     expect(lines[4]).toBe(''); // trailing spacer below the panel
   });
 
@@ -169,32 +171,22 @@ describe('TaskOverlay — per-task formatting', () => {
   });
 });
 
-describe('TaskOverlay — showIds gate', () => {
-  it('does NOT show #id prefix when no task has blockedBy', async () => {
-    const { widget } = await setup([
-      { action: 'create', subject: 'a' },
-      { action: 'create', subject: 'b' },
-    ]);
-    const out = widget.render(200).join('\n');
-    expect(out).not.toMatch(/#\d/);
-  });
-
-  it("shows #id prefix and '⛓' dep suffix when any task has blockedBy", async () => {
+describe('TaskOverlay — dependencies', () => {
+  it('shows the dependency suffix beside the numbered task', async () => {
     const { widget } = await setup([
       { action: 'create', subject: 'base' },
       { action: 'create', subject: 'follow-up', blockedBy: [1] },
     ]);
-    const out = widget.render(200).join('\n');
-    expect(out).toContain('#1');
-    expect(out).toContain('#2');
-    expect(out).toContain('⛓');
+    const lines = widget.render(200);
+    expect(lines[1]).toContain('○ #2 follow-up ⛓ #1');
+    expect(lines[2]).toContain('○ #1 base');
   });
 });
 
 describe('TaskOverlay — overflow collapse', () => {
   it('drops done first when dropping is enough', async () => {
     // 12 total = 8 pending + 4 done. budget=10. All pending fit,
-    // plus 2 of the 4 done (in natural order). 2 done hidden.
+    // plus the 2 newest done tasks. 2 older done tasks are hidden.
     const actions: Array<{ action: TaskAction; [k: string]: unknown }> = [];
     for (let i = 1; i <= 8; i++) actions.push({ action: 'create', subject: `p${i}` });
     for (let i = 9; i <= 12; i++) {
@@ -205,6 +197,9 @@ describe('TaskOverlay — overflow collapse', () => {
     const lines = widget.render(200);
     // heading + 10 visible + 1 summary + trailing spacer = 13
     expect(lines).toHaveLength(13);
+    expect(lines[1]).toContain('✓ #12 c12');
+    expect(lines[2]).toContain('✓ #11 c11');
+    expect(lines.join('\n')).not.toMatch(/#(?:9|10) /);
     // All pending present
     for (let i = 1; i <= 8; i++) expect(lines.join('\n')).toContain(`p${i}`);
     // Last row is the trailing spacer; the summary sits just above it
@@ -286,12 +281,14 @@ describe('TaskOverlay — overflow collapse', () => {
 
     const collapsed = widget.render(200).join('\n');
     expect(collapsed).toContain('+7 more');
-    expect(collapsed).not.toContain('t17');
+    expect(collapsed).toContain('○ #17 t17');
+    expect(collapsed).not.toContain('○ #1 t1');
 
     toolsExpanded = true;
     const expanded = widget.render(200);
     expect(expanded).toHaveLength(19); // heading + 17 tasks + trailing spacer
-    expect(expanded.join('\n')).toContain('t17');
+    expect(expanded[1]).toContain('○ #17 t17');
+    expect(expanded[expanded.length - 2]).toContain('○ #1 t1');
     expect(expanded.join('\n')).not.toContain(' more');
     expect(expanded[expanded.length - 2]).toContain('└─');
 

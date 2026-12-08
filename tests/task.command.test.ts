@@ -105,13 +105,15 @@ describe('/tasks command — grouped output', () => {
 
   it("renders 'Pending' group with ○ glyph and task id", async () => {
     const { tool, cmd } = setup();
-    await seed(tool, [{ action: 'create', subject: 'research' }]);
+    await seed(tool, [
+      { action: 'create', subject: 'research' },
+      { action: 'create', subject: 'review' },
+    ]);
     const ctx = createMockCtx({ hasUI: true });
     await cmd.handler('', ctx as never);
     const out = grabOutput(ctx);
-    expect(out).toContain('── Pending ──');
-    expect(out).toContain('○ #1 research');
-    expect(out).toContain('1 pending');
+    expect(out).toContain('── Pending ──\n  ○ #2 review\n  ○ #1 research');
+    expect(out).toContain('2 pending');
   });
 
   it("renders 'Working' group with ◐ glyph and activeForm suffix", async () => {

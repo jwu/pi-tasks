@@ -18,12 +18,7 @@ import type { TuiMouseEvent, TuiMouseEventResult } from '@earendil-works/pi-tui'
 import { type TUI, truncateToWidth } from '@earendil-works/pi-tui';
 import { COLLAPSE_KEY_OFF, getMaxWidgetLines, resolveCollapseKey } from './config.ts';
 import { formatStatusLabel, t } from './state/i18n-bridge.ts';
-import {
-  selectHasActive,
-  selectOverlayLayout,
-  selectShowTaskIds,
-  selectTaskCounts,
-} from './state/selectors.ts';
+import { selectHasActive, selectOverlayLayout, selectTaskCounts } from './state/selectors.ts';
 import { getRenderState } from './state/store.ts';
 import { formatOverlayTaskLine } from './view/format.ts';
 
@@ -189,7 +184,6 @@ export class TaskOverlay {
     const truncate = (line: string): string => truncateToWidth(line, width, '...');
     const counts = selectTaskCounts(overlayState);
     const hasActive = selectHasActive(overlayState);
-    const showIds = selectShowTaskIds(overlayState);
 
     const headingColor = hasActive ? 'accent' : 'dim';
     const headingIcon = hasActive ? '●' : '○';
@@ -229,9 +223,7 @@ export class TaskOverlay {
       this.uiCtx?.getToolsExpanded?.() === true ? overlayTasks.length : maxWidgetLines - 1;
     const layout = selectOverlayLayout(overlayState, bodyBudget);
     for (const task of layout.visible) {
-      lines.push(
-        truncate(`${theme.fg('dim', '├─')} ${formatOverlayTaskLine(task, theme, showIds)}`),
-      );
+      lines.push(truncate(`${theme.fg('dim', '├─')} ${formatOverlayTaskLine(task, theme)}`));
     }
 
     const newlyDisplayedCompletedTaskIds = overlayTasks

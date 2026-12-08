@@ -72,7 +72,7 @@ function formatTaskRowSubject(subject: string): string {
  * Format a single task row for the persistent overlay. The subject color
  * reflects task state while IDs and supporting metadata stay visually quiet.
  */
-export function formatOverlayTaskLine(t: Task, theme: Theme, showId: boolean): string {
+export function formatOverlayTaskLine(t: Task, theme: Theme): string {
   const glyph = overlayStatusGlyph(t.status, theme);
   const subjectColor =
     t.status === 'need_you' || t.status === 'working'
@@ -84,9 +84,7 @@ export function formatOverlayTaskLine(t: Task, theme: Theme, showId: boolean): s
   if (t.status === 'done' || t.status === 'deleted') {
     subject = theme.strikethrough(subject);
   }
-  let line = `${glyph}`;
-  if (showId) line += ` ${theme.fg('dim', `#${t.id}`)}`;
-  line += ` ${subject}`;
+  let line = `${glyph} ${theme.fg('dim', `#${t.id}`)} ${subject}`;
   if ((t.status === 'working' || t.status === 'need_you') && t.activeForm) {
     line += ` ${theme.fg('muted', `(${sanitizeTerminalText(t.activeForm)})`)}`;
   }
