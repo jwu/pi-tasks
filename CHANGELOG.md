@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.3.4
+
+- Clarify how to create a task and then use `task update` with `needYou` to request a user decision. Report the relevant update-only field when a call uses it incorrectly.
+
 ## 0.3.3
 
 - Always show task IDs in the panel and list newer tasks first. `/tasks` lists newer tasks first within each status group.

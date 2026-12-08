@@ -24,6 +24,26 @@ describe('applyTaskMutation — create', () => {
     expect(result.state.nextId).toBe(1);
   });
 
+  it('explains how to enter need_you after creating a task', () => {
+    const state = emptyState();
+    const result = applyTaskMutation(state, 'create', {
+      subject: '选定 agent 接入运行中灰盒窗口的方案',
+      status: 'need_you',
+      needYou: '选定接入方案',
+    });
+    expect(result.op).toEqual({
+      kind: 'error',
+      message:
+        'Create the task without status or needYou, then call update with the returned id and needYou to enter need_you',
+    });
+    expect(result.state).toBe(state);
+  });
+
+  it('identifies dispatchIds when creating a task with dispatches', () => {
+    const result = applyTaskMutation(emptyState(), 'create', { subject: 'x', dispatchIds: [1] });
+    expect(result.op).toEqual({ kind: 'error', message: 'dispatchIds is an update field' });
+  });
+
   it('rejects dangling blockedBy', () => {
     const result = applyTaskMutation(emptyState(), 'create', { subject: 'x', blockedBy: [99] });
     expect(result.op).toEqual({ kind: 'error', message: 'blockedBy: #99 not found' });

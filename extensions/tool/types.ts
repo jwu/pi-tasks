@@ -192,7 +192,7 @@ export const TaskParamsSchema = Type.Object({
     Type.String({
       maxLength: 500,
       description:
-        'Short, actionable request for the user (e.g. Choose save formats). The task row shows up to 20 characters in parentheses. A nonempty value enters need_you. An empty value returns a waiting task to working.',
+        'Update only. For a new task, create it first, then pass the returned id and this short, actionable request (e.g. Choose save formats) to update. The task row shows up to 20 characters in parentheses. A nonempty value enters need_you. An empty value returns a waiting task to working.',
     }),
   ),
   dispatchIds: Type.Optional(

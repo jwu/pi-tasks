@@ -143,8 +143,16 @@ export function applyTaskMutation(
   action: TaskAction,
   params: TaskMutationParams,
 ): ApplyResult {
-  if (action !== 'update' && (params.needYou !== undefined || params.dispatchIds !== undefined)) {
-    return errorResult(state, 'needYou and dispatchIds are update fields');
+  if (action !== 'update' && params.needYou !== undefined) {
+    return errorResult(
+      state,
+      action === 'create'
+        ? 'Create the task without status or needYou, then call update with the returned id and needYou to enter need_you'
+        : 'needYou is an update field',
+    );
+  }
+  if (action !== 'update' && params.dispatchIds !== undefined) {
+    return errorResult(state, 'dispatchIds is an update field');
   }
   if (action !== 'update' && params.agentActivity !== undefined) {
     return errorResult(state, 'agentActivity is an update field');
