@@ -273,7 +273,12 @@ export default function (
   // Reads getTasks() at render time; do NOT call replayFromBranch here
   // (branch is stale — message_end runs after tool_execution_end).
   pi.on('tool_execution_end', async (event) => {
-    if ((event.toolName !== TOOL_NAME && !isHcDispatchTool(event.toolName)) || event.isError)
+    if (event.isError) return;
+    if (
+      event.toolName !== TOOL_NAME &&
+      event.toolName !== 'task_dispatch' &&
+      !isHcDispatchTool(event.toolName)
+    )
       return;
     try {
       await updateTaskOverlay();

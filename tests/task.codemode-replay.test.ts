@@ -202,12 +202,7 @@ await tools.task_dispatch({ name: "scout", task: "Explore unrelated setup" });
 await tools.task({ action: "update", id: 1, needYou: "Choose legacy versions" });
 text("ok");`),
     ]);
-    expect(listed).toMatch(
-      /^\[need_you\] #1 Validate migration \(Need you: Choose legacy versions · /,
-    );
-    const row = listed.split('\n')[0];
-    expect(row).toContain('coder (coder)');
-    expect(row.match(/reviewer \(reviewer\)/g)).toHaveLength(1);
+    expect(listed.split('\n')[0]).toBe('[need_you] #1 Validate migration (Choose legacy versi…)');
     expect(listed).toContain(
       'Unassigned HC dispatches\nDispatch #4 · scout (scout) · started · Explore unrelated setup',
     );

@@ -87,10 +87,10 @@ export function evictSession(sessionId: string): void {
  * Resolves to the `activeRenderSession` slot, or a fresh EMPTY_STATE copy when
  * no foreground has been set yet.
  */
-export function getRenderState(): TaskState {
+export function getRenderState(workingHc?: ReadonlySet<string>): TaskState {
   const state = slotFor(activeRenderSession);
   if (!state.hcDispatches?.length && !state.tasks.some(({ needYou }) => needYou)) return state;
-  return { ...state, tasks: projectTaskActivity(state) };
+  return { ...state, tasks: projectTaskActivity(state, workingHc) };
 }
 
 /** Set the ctx-less render pointer when the first UI session claims foreground. */

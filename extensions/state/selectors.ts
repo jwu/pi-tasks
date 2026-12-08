@@ -1,5 +1,5 @@
 import type { HcDispatch, Task, TaskStatus } from '../tool/types.ts';
-import { t } from './i18n-bridge.ts';
+import { sanitizeTerminalText } from '../tool/sanitize.ts';
 import type { TaskState } from './state.ts';
 
 /** Tasks excluding deleted tombstones — the canonical "what's visible". */
@@ -7,31 +7,43 @@ export function selectVisibleTasks(state: TaskState): readonly Task[] {
   return state.tasks.filter((t) => t.status !== 'deleted');
 }
 
-/** Feed HC context through the fields already rendered by the original task rows. */
-export function projectTaskActivity(state: TaskState): Task[] {
+const decisionLength = 20;
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/** Feed the row suffix through the activity field without mutating saved tasks. */
+export function projectTaskActivity(state: TaskState, workingHc?: ReadonlySet<string>): Task[] {
   return state.tasks.map((task) => {
     if (task.status !== 'working' && task.status !== 'need_you') return task;
-    const activity = selectTaskActivity(state, task);
+    const activity = selectTaskActivity(state, task, workingHc);
     return activity === task.activeForm ? task : { ...task, activeForm: activity };
   });
 }
 
-export function selectTaskActivity(state: TaskState, task: Task): string | undefined {
-  const byAddress = new Map<string, HcDispatch>();
-  for (const dispatch of state.hcDispatches ?? []) {
-    if (dispatch.taskId === task.id) byAddress.set(dispatch.address, dispatch);
+export function selectTaskActivity(
+  state: TaskState,
+  task: Task,
+  workingHc?: ReadonlySet<string>,
+): string | undefined {
+  if (task.status === 'need_you') {
+    if (!task.needYou) return;
+    const text = sanitizeTerminalText(task.needYou).trim();
+    const characters = Array.from(graphemes.segment(text), ({ segment }) => segment);
+    return characters.length > decisionLength
+      ? characters.slice(0, decisionLength - 1).join('') + '…'
+      : text;
   }
+  if (!workingHc?.size) return task.activeForm;
+
+  const byAddress = new Map<string, HcDispatch>();
+  for (const dispatch of state.hcDispatches ?? []) byAddress.set(dispatch.address, dispatch);
   const team = [...byAddress.values()]
-    .map(({ address, name, delivery }) => {
-      const agent = name ? `${name} (${address})` : address;
-      return delivery === 'started' ? agent : `${agent}${delivery === 'failed' ? ' ×' : ' ?'}`;
-    })
+    .filter(
+      ({ taskId, address, delivery }) =>
+        taskId === task.id && delivery === 'started' && workingHc.has(address),
+    )
+    .map(({ address }) => address)
     .join(', ');
-  const activity =
-    task.status === 'need_you' && task.needYou
-      ? `${t('status.need_you', 'Need you')}: ${task.needYou}`
-      : task.activeForm;
-  return [activity, team].filter(Boolean).join(' · ') || task.activeForm;
+  return team || task.activeForm;
 }
 
 /**

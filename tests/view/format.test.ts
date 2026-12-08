@@ -37,6 +37,18 @@ describe('formatOverlayTaskLine — semantic color hierarchy', () => {
     );
   });
 
+  it('colors the user request marker separately from the title and muted request', () => {
+    expect(
+      formatOverlayTaskLine(
+        task({ status: 'need_you', activeForm: 'Confirm scope' }),
+        recordingTheme,
+        true,
+      ),
+    ).toBe(
+      '<error>!</error> <dim>#1</dim> <accent>quiet task</accent> <muted>(Confirm scope)</muted>',
+    );
+  });
+
   it('mutes and strikes done subjects', () => {
     expect(formatOverlayTaskLine(task({ status: 'done' }), recordingTheme, false)).toBe(
       '<success>✓</success> <strike><muted>quiet task</muted></strike>',

@@ -45,13 +45,57 @@ it('collects native HC dispatches and attaches them atomically without changing 
   expect(latest.tasks[0]).toMatchObject({ status: 'need_you', needYou: 'Choose legacy versions' });
   commitState('lead', latest);
   setActiveRenderSession('lead');
-  expect(getRenderState().tasks[0].activeForm).toBe(
-    'Need you: Choose legacy versions · coder (coder) ×, reviewer (reviewer), tester (tester)',
+  expect(getRenderState(new Set(['reviewer', 'tester'])).tasks[0].activeForm).toBe(
+    'Choose legacy versi…',
   );
   const done = applyTaskMutation(latest, 'update', { id: 1, status: 'done' }).state;
   expect(done.tasks[0]).toMatchObject({ status: 'done' });
   expect(done.tasks[0].needYou).toBeUndefined();
   expect(done.hcDispatches?.map(({ taskId }) => taskId)).toEqual([1, 1, 1]);
+});
+
+it('shows only linked addresses with a successful latest dispatch and live working status', () => {
+  const created = applyTaskMutation(EMPTY_STATE, 'create', {
+    subject: 'Issue #22 Fix migration',
+    activeForm: 'reviewing the patch',
+  }).state;
+  const dispatched = [
+    launch('a', 't3c1', '1'),
+    launch('b', 't3r5', '1'),
+    launch('c', 't3idle', '1'),
+    launch('d', 't3failed', '1'),
+    launch('e', 't3failed', '1', false),
+    launch('f', 't3reused', '1'),
+    launch('g', 't3reused'),
+  ].reduce((state, event) => captureHcDispatch(state, event)!, created);
+  const working = new Set(['t3c1', 't3r5', 't3failed', 't3reused', 't3unrelated']);
+  commitState('lead', dispatched);
+  setActiveRenderSession('lead');
+
+  expect(getRenderState(working).tasks[0].activeForm).toBe('t3c1, t3r5');
+  expect(getRenderState(new Set()).tasks[0].activeForm).toBe('reviewing the patch');
+  expect(
+    buildToolResult(
+      'list',
+      {},
+      dispatched,
+      { kind: 'list', includeDeleted: false },
+      working,
+    ).content[0].text.split('\n')[0],
+  ).toBe('[working] #1 Issue #22 Fix migration (t3c1, t3r5)');
+});
+
+it('counts visible decision characters and keeps the full request available', () => {
+  const prefix = '请'.repeat(18) + '👩‍💻';
+  const request = prefix + '确认';
+  const created = applyTaskMutation(EMPTY_STATE, 'create', { subject: '修复旧存档迁移' }).state;
+  const waiting = applyTaskMutation(created, 'update', { id: 1, needYou: request }).state;
+  const get = applyTaskMutation(waiting, 'get', { id: 1 });
+  commitState('lead', waiting);
+  setActiveRenderSession('lead');
+
+  expect(getRenderState().tasks[0].activeForm).toBe(prefix + '…');
+  expect(buildToolResult('get', {}, get.state, get.op).content[0].text).toContain(request);
 });
 
 it('restores earlier pi-tasks and local HC tasks without changing their associations', () => {

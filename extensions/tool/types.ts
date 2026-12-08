@@ -125,17 +125,14 @@ export interface TaskMutationParams {
 // ---------------------------------------------------------------------------
 
 const TASK_SUBJECT_DESCRIPTION =
-  'Task title. For a known GitHub item, use Issue #<number> <GitHub title> or PR #<number> <GitHub title>.';
+  'Short, verb-led title naming one verifiable outcome. For a known GitHub item, use Issue #<number> <GitHub title> or PR #<number> <GitHub title> with the original title.';
+const TASK_ACTIVE_FORM_DESCRIPTION =
+  'Short phrase naming the step underway (e.g. testing legacy saves). Update when the step changes. The UI adds parentheses.';
 
 const CreateTaskInputSchema = Type.Object({
   subject: Type.String({ description: TASK_SUBJECT_DESCRIPTION }),
   description: Type.Optional(Type.String({ description: 'Long-form task description' })),
-  activeForm: Type.Optional(
-    Type.String({
-      description:
-        "Present-continuous spinner label shown while status is working (e.g. 'writing tests')",
-    }),
-  ),
+  activeForm: Type.Optional(Type.String({ description: TASK_ACTIVE_FORM_DESCRIPTION })),
   blockedBy: Type.Optional(
     Type.Array(Type.Number(), {
       description:
@@ -161,12 +158,7 @@ export const TaskParamsSchema = Type.Object({
     }),
   ),
   description: Type.Optional(Type.String({ description: 'Long-form task description' })),
-  activeForm: Type.Optional(
-    Type.String({
-      description:
-        "Present-continuous spinner label shown while status is working (e.g. 'writing tests')",
-    }),
-  ),
+  activeForm: Type.Optional(Type.String({ description: TASK_ACTIVE_FORM_DESCRIPTION })),
   status: Type.Optional(
     StringEnum(TASK_STATUSES, {
       description:
@@ -198,7 +190,7 @@ export const TaskParamsSchema = Type.Object({
     Type.String({
       maxLength: 500,
       description:
-        'On update, describe the acceptance, ruling, or decision needed from the user. A nonempty value enters need_you. An empty value returns a waiting task to working.',
+        'Short, actionable request for the user (e.g. Choose save formats). The task row shows up to 20 characters in parentheses. A nonempty value enters need_you. An empty value returns a waiting task to working.',
     }),
   ),
   dispatchIds: Type.Optional(

@@ -23,6 +23,7 @@ import {
 } from './state/selectors.ts';
 import { applyTaskMutation, changesState } from './state/state-reducer.ts';
 import { commitState, getRenderState, getState, sid } from './state/store.ts';
+import { hasWorkingHcTask, readWorkingHcAddresses } from './tool/hc-activity.ts';
 import { prepareTaskArguments } from './tool/normalize-params.ts';
 import { buildToolResult } from './tool/response-envelope.ts';
 import {
@@ -66,16 +67,16 @@ export const DEFAULT_PROMPT_GUIDELINES: string[] = [
   'Use `task` for complex work with 3+ steps, when the user gives you a list of tasks, or when new instructions change separate deliverables. Skip it for trivial work and purely conversational requests.',
   'Create one task per independently verifiable outcome. Record the intended result, relevant scope, and acceptance evidence in description. Combine implementation, review, verification, and retry dispatches for the same outcome under one task; split only when outcomes can be delivered or verified independently.',
   'Reuse or update an existing task when the work still serves its outcome. Add a new task when the requested outcome changes enough to need independent tracking.',
-  'Mark a task working before starting work and set activeForm to the activity currently underway. Independent tasks can run in parallel. Mark a task done as soon as the lead has verified its acceptance criteria.',
+  'Mark a task working before starting work. Set activeForm to a short phrase naming the concrete step underway (e.g. “testing legacy saves” or “正在验证旧存档”) and update it when the step changes. Independent tasks can run in parallel. Mark a task done as soon as the lead has verified its acceptance criteria.',
   "When dispatching HC work that contributes to a tracked outcome, use `task_dispatch` with the matching taskId. Use the same ID for all agents contributing to that outcome. Supply each agent's own self-contained brief. Omit taskId or use the native HC tools for standalone dispatches. Use `task list` to find previously unassigned dispatches and `task update` with dispatchIds to attach them.",
-  'Before asking the user to accept an outcome, resolve a disagreement, choose a name or scope, or approve a next step for a tracked task, first update that task to need_you and put the exact request in needYou. Do this before calling ask_user or asking in chat, including when ending a turn with a handoff for acceptance. Writing “waiting for the user” in activeForm or description leaves the status unchanged.',
+  'Before asking the user to accept an outcome, resolve a disagreement, choose a name or scope, or approve a next step for a tracked task, first update that task to need_you and put a short, actionable request in needYou (e.g. “Choose save formats”). Keep the request within 20 characters when possible. The UI shows a 20-character preview and task get shows the full request. Do this before calling ask_user or asking in chat, including when ending a turn with a handoff for acceptance. Writing “waiting for the user” in activeForm or description leaves the status unchanged.',
   'For example, call task with {"action":"update","id":3,"status":"need_you","needYou":"Choose the name to use for the save migration"} before presenting the options. Keep the task in need_you across unrelated reports or turns until the user resolves the request. After their answer, move it to working if work continues or done if the outcome was accepted. A child report does not establish acceptance.',
   'Task statuses are pending, working, need_you, done, and deleted. Use blockedBy for dependencies on other tasks.',
   'To change a task\'s status, call update with the task id and the target status, e.g. {"action":"update","id":3,"status":"done"} or {"action":"update","id":3,"status":"working","activeForm":"writing tests"}. status is the field that changes the task; an update without a mutable field (status or another) is rejected.',
   'Use blockedBy to express dependencies (A is blocked by B). On create, pass blockedBy as the initial set. On update, use addBlockedBy / removeBlockedBy (additive merge — do not resend the full array). Cycles are rejected.',
   'To create several independent tasks at once, pass create with tasks: [{subject}, ...]. Do not also pass subject. tasks[] cannot blockedBy each other (ids do not exist until the call commits); create the prerequisite first, then the dependent with blockedBy. Dependency chains stay single-create.',
   'list hides tombstoned (deleted) tasks by default; pass includeDeleted:true to see them. Pass status to filter by a single status.',
-  "When a specific GitHub issue or pull request is the tracked outcome, set subject to 'Issue #<number> <GitHub title>' or 'PR #<number> <GitHub title>' using its actual title. If it becomes known later, update the existing task's subject and keep its ID and dispatches. Use a short imperative subject for tasks without a GitHub issue or PR. Put the current step in activeForm.",
+  "When a specific GitHub issue or pull request is the tracked outcome, set subject to 'Issue #<number> <GitHub title>' or 'PR #<number> <GitHub title>' using its actual title. If it becomes known later, update the existing task's subject and keep its ID and dispatches. For other tasks, use a short, verb-led subject that names the deliverable (e.g. Fix save migration). Keep the subject stable as work progresses. Write subject, activeForm, and needYou in the language of the user’s request unless they specify a preference. Preserve original GitHub titles.",
 ];
 
 export function registerTaskTool(pi: ExtensionAPI): void {
@@ -98,11 +99,16 @@ export function registerTaskTool(pi: ExtensionAPI): void {
         params as TaskMutationParams,
       );
       commitState(sid(ctx), result.state);
+      const workingHc =
+        result.op.kind === 'list' && hasWorkingHcTask(result.state)
+          ? await readWorkingHcAddresses(_signal)
+          : undefined;
       const toolResult = buildToolResult(
         params.action,
         params as TaskMutationParams,
         result.state,
         result.op,
+        workingHc,
       );
       // Persist the snapshot as a custom entry on the calling session's branch, however the
       // tool was reached: a call made through another tool (`ctx.executeTool`, e.g. codemode)
@@ -148,7 +154,11 @@ export function registerTasksCommand(pi: ExtensionAPI): void {
         ctx.ui.notify(t('command.no_tasks', MSG_NO_TASKS), 'info');
         return;
       }
-      const groups = selectTasksByStatus({ ...state, tasks: projectTaskActivity(state) });
+      const workingHc = hasWorkingHcTask(state) ? await readWorkingHcAddresses() : undefined;
+      const groups = selectTasksByStatus({
+        ...state,
+        tasks: projectTaskActivity(state, workingHc),
+      });
       const counts = selectTaskCounts(state);
 
       const header: string[] = [];

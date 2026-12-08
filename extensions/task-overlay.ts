@@ -13,6 +13,7 @@
  * `message_end` runs after).
  */
 
+import { setTimeout as delay } from 'node:timers/promises';
 import type { ExtensionUIContext, Theme } from '@earendil-works/pi-coding-agent';
 import type { TuiMouseEvent, TuiMouseEventResult } from '@earendil-works/pi-tui';
 import { type TUI, truncateToWidth } from '@earendil-works/pi-tui';
@@ -24,7 +25,8 @@ import {
   selectShowTaskIds,
   selectTaskCounts,
 } from './state/selectors.ts';
-import { getRenderState } from './state/store.ts';
+import { getActiveRenderSession, getRenderState, getState } from './state/store.ts';
+import { hasWorkingHcTask, readWorkingHcAddresses } from './tool/hc-activity.ts';
 import { formatOverlayTaskLine } from './view/format.ts';
 
 const WIDGET_KEY = 'pi-tasks';
@@ -46,6 +48,8 @@ export class TaskOverlay {
   private hiddenCompletedTaskIds = new Set<number>();
   private lastNextId: number | undefined;
   private collapsed = false;
+  private hcPolling?: AbortController;
+  private workingHc = new Set<string>();
 
   setUICtx(ctx: ExtensionUIContext): void {
     // Identity-compare so repeat session_start handlers are idempotent;
@@ -59,6 +63,7 @@ export class TaskOverlay {
 
   update(): void {
     if (!this.uiCtx) return;
+    this.updateHcPolling();
     const snapshot = this.getSnapshot();
     const visible = this.selectOverlayTasks(snapshot);
 
@@ -144,8 +149,39 @@ export class TaskOverlay {
     return this.widgetRegistered;
   }
 
+  private updateHcPolling(): void {
+    const state = getState(getActiveRenderSession());
+    if (!process.env.HC_TERMINAL_ID || getMaxWidgetLines() === 0 || !hasWorkingHcTask(state)) {
+      this.stopHcPolling();
+    } else if (!this.hcPolling) {
+      this.hcPolling = new AbortController();
+      void this.pollHcActivity(this.hcPolling.signal);
+    }
+  }
+
+  private stopHcPolling(): void {
+    this.hcPolling?.abort();
+    this.hcPolling = undefined;
+    this.workingHc.clear();
+  }
+
+  private async pollHcActivity(signal: AbortSignal): Promise<void> {
+    while (!signal.aborted) {
+      const working = await readWorkingHcAddresses(signal);
+      if (signal.aborted) return;
+      if (
+        working.size !== this.workingHc.size ||
+        [...working].some((id) => !this.workingHc.has(id))
+      ) {
+        this.workingHc = working;
+        this.tui?.requestRender();
+      }
+      await delay(2_000, undefined, { signal, ref: false }).catch(() => undefined);
+    }
+  }
+
   private getSnapshot() {
-    const state = getRenderState();
+    const state = getRenderState(this.workingHc);
     if (this.lastNextId !== undefined && state.nextId < this.lastNextId) {
       this.resetCompletedDisplayState();
     }
@@ -292,6 +328,7 @@ export class TaskOverlay {
   }
 
   dispose(): void {
+    this.stopHcPolling();
     if (this.uiCtx) this.uiCtx.setWidget(WIDGET_KEY, undefined);
     this.widgetRegistered = false;
     this.tui = undefined;

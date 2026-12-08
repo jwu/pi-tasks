@@ -80,7 +80,7 @@ it('prioritizes the user request when the overlay is full', async () => {
     { action: 'delete', id: 4 },
   ]);
   const lines = widget.render(200);
-  expect(lines[1]).toContain('! #3 Review patch (Need you: Accept the patch)');
+  expect(lines[1]).toContain('! #3 Review patch (Accept the patch)');
   expect(lines[2]).toContain('2 pending');
   expect(lines.join('\n')).not.toContain('Removed');
 });

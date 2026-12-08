@@ -10,10 +10,12 @@ import type { HcDispatch, Task, TaskAction, TaskDetails, TaskMutationParams } fr
  * line. Used by the `list` content branch only — the overlay and `/tasks`
  * formatting paths use `view/format.ts` for richer presentations.
  */
-function formatListLine(t: Task, state: TaskState): string {
+function formatListLine(t: Task, state: TaskState, workingHc?: ReadonlySet<string>): string {
   const block = t.blockedBy?.length ? ` ⛓ ${t.blockedBy.map((id) => `#${id}`).join(',')}` : '';
   const activity =
-    t.status === 'working' || t.status === 'need_you' ? selectTaskActivity(state, t) : undefined;
+    t.status === 'working' || t.status === 'need_you'
+      ? selectTaskActivity(state, t, workingHc)
+      : undefined;
   const form = activity ? ` (${sanitizeTerminalText(activity)})` : '';
   return `[${t.status}] #${t.id} ${sanitizeTerminalText(t.subject)}${form}${block}`;
 }
@@ -55,7 +57,7 @@ function formatDispatch(dispatch: HcDispatch): string {
  * The strings on each branch are byte-equivalent to pre-refactor `task.ts`
  * reducer output.
  */
-export function formatContent(op: Op, state: TaskState): string {
+export function formatContent(op: Op, state: TaskState, workingHc?: ReadonlySet<string>): string {
   switch (op.kind) {
     case 'create': {
       // Defensive — each `op.taskIds` entry resolves on the success path.
@@ -83,7 +85,7 @@ export function formatContent(op: Op, state: TaskState): string {
       let view = state.tasks;
       if (!op.includeDeleted) view = view.filter((t) => t.status !== 'deleted');
       if (op.statusFilter) view = view.filter((t) => t.status === op.statusFilter);
-      const lines = view.map((task) => formatListLine(task, state));
+      const lines = view.map((task) => formatListLine(task, state, workingHc));
       if (!op.statusFilter) {
         const liveIds = new Set(
           state.tasks.filter((task) => task.status !== 'deleted').map(({ id }) => id),
@@ -115,8 +117,9 @@ export function buildToolResult(
   params: TaskMutationParams,
   state: TaskState,
   op: Op,
+  workingHc?: ReadonlySet<string>,
 ): { content: Array<{ type: 'text'; text: string }>; details: TaskDetails } {
-  const text = formatContent(op, state);
+  const text = formatContent(op, state, workingHc);
   const details: TaskDetails = {
     action,
     params: params as Record<string, unknown>,

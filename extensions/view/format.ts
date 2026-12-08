@@ -56,7 +56,7 @@ export const ACTION_GLYPH: Record<TaskAction, string> = {
 };
 
 export function overlayStatusGlyph(status: TaskStatus, theme: Theme): string {
-  return theme.fg(STATUS_COLOR[status], STATUS_GLYPH[status]);
+  return theme.fg(status === 'need_you' ? 'error' : STATUS_COLOR[status], STATUS_GLYPH[status]);
 }
 
 /**
@@ -66,13 +66,11 @@ export function overlayStatusGlyph(status: TaskStatus, theme: Theme): string {
 export function formatOverlayTaskLine(t: Task, theme: Theme, showId: boolean): string {
   const glyph = overlayStatusGlyph(t.status, theme);
   const subjectColor =
-    t.status === 'need_you'
-      ? 'warning'
-      : t.status === 'working'
-        ? 'accent'
-        : t.status === 'done' || t.status === 'deleted'
-          ? 'muted'
-          : 'text';
+    t.status === 'need_you' || t.status === 'working'
+      ? 'accent'
+      : t.status === 'done' || t.status === 'deleted'
+        ? 'muted'
+        : 'text';
   let subject = theme.fg(subjectColor, sanitizeTerminalText(t.subject));
   if (t.status === 'done' || t.status === 'deleted') {
     subject = theme.strikethrough(subject);
@@ -81,8 +79,7 @@ export function formatOverlayTaskLine(t: Task, theme: Theme, showId: boolean): s
   if (showId) line += ` ${theme.fg('dim', `#${t.id}`)}`;
   line += ` ${subject}`;
   if ((t.status === 'working' || t.status === 'need_you') && t.activeForm) {
-    const color = t.status === 'need_you' ? 'warning' : 'muted';
-    line += ` ${theme.fg(color, `(${sanitizeTerminalText(t.activeForm)})`)}`;
+    line += ` ${theme.fg('muted', `(${sanitizeTerminalText(t.activeForm)})`)}`;
   }
   if (t.blockedBy && t.blockedBy.length > 0) {
     line += ` ${theme.fg('muted', `⛓ ${t.blockedBy.map((id) => `#${id}`).join(',')}`)}`;

@@ -98,7 +98,7 @@ describe('/tasks command — grouped output', () => {
     const ctx = createMockCtx({ hasUI: true });
     await cmd.handler('', ctx as never);
     const out = grabOutput(ctx);
-    expect(out).toContain('! #2 Review patch (Need you: Accept the patch)');
+    expect(out).toContain('! #2 Review patch (Accept the patch)');
     expect(out.indexOf('── Need you ──')).toBeLessThan(out.indexOf('── Pending ──'));
     expect(out).not.toContain('Removed');
   });
