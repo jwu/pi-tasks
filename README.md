@@ -28,7 +28,13 @@ Write task text in the language of the user’s request unless they specify a pr
 | `activeForm` | A short phrase naming the step currently underway. Update it when the step changes. | `testing legacy saves` |
 | `needYou` | A short, actionable request for the user. | `Choose save formats` |
 
-Use the original GitHub title when the task tracks a specific issue or pull request, such as `Issue #252 Fix save migration` or `PR #254 Validate legacy saves`. If the GitHub item is created later, update the existing task’s `subject` to keep its ID and dispatches.
+Use the first title that applies to the outcome:
+
+1. GitHub issue, such as `Issue #252 Fix save migration`. Keep this title when a PR implements or closes the same issue.
+2. GitHub pull request, such as `PR #254 Validate legacy saves`. Use this for a PR-specific outcome or when the outcome has no tracked issue.
+3. A short, verb-led title for other tasks.
+
+Preserve the original GitHub title. If the agent learns of a higher-priority reference later, update the existing task’s `subject` to keep its ID and dispatches.
 
 A working task shows the actions recorded in `agentActivity`, for example `t3c1: Edit save.ts`. Each action is capped at 20 characters, including `...` when truncated. A working task with no recorded actions uses `activeForm`. A `need_you` row shows only the request in parentheses, up to 20 characters including `...` when truncated. Use `task get` to read the full request.
 
@@ -61,7 +67,9 @@ Pi loads `extensions/index.ts`. The task model, tool handlers, and renderers liv
 
 ```sh
 bun run lint
-bun run test
+bun run test:locales
 ```
+
+`test:locales` runs the full suite in English and Simplified Chinese.
 
 [Task tool reference](./docs/tool-schema.md) · [Panel and `/tasks`](./docs/overlay.md) · [License](./LICENSE)

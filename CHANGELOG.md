@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.3.1
+
+- Reopen completed tasks by setting their status to `working` with `task update`. The task keeps its ID, dependencies, and dispatch history.
+- Prefer the tracked GitHub issue title, then the tracked pull request title, then a plain task title.
+
 ## 0.3.0
 
 - Remove `task_dispatch`. Call `hc_subagent` or `hc_renew` directly. The task board records those dispatches as history.

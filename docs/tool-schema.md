@@ -81,10 +81,12 @@ array.
 | `pending` | `working`, `need_you`, `done`, `deleted` |
 | `working` | `pending`, `need_you`, `done`, `deleted` |
 | `need_you` | `working`, `done`, `deleted` |
-| `done` | `deleted` |
+| `done` | `working`, `deleted` |
 | `deleted` | _(terminal)_ |
 
 Enter `need_you` with a nonempty `needYou` field describing the acceptance, ruling, or decision requested from the user. Supplying the request alone also enters `need_you`. Moving to `working` or `done` clears the request. An empty `needYou` resumes a waiting task in `working`.
+
+Reopen a completed task with `task({ action: "update", id, status: "working" })`. Its ID, dependency links, and dispatch history carry forward. Supply `activeForm` to describe the resumed work.
 
 An update that leaves all fields unchanged reports a no-op.
 `delete` keeps the task as a tombstone so historic `blockedBy` references still
@@ -178,7 +180,7 @@ that it was a no-op instead of a fresh `Updated #N`.
 | `id required for update` / `get` / `delete` | `id` omitted. |
 | `#N not found` | No task with that id. |
 | `update requires at least one mutable field: subject, description, activeForm, status, owner, metadata, addBlockedBy, removeBlockedBy, needYou, dispatchIds, or agentActivity` | `update` with only an `id`. |
-| `illegal transition done → working` | Target status not reachable from the current one. |
+| `illegal transition deleted → working` | A deleted task is terminal. |
 | `cannot block #N on itself` | `addBlockedBy` includes the task's own id. |
 | `addBlockedBy: #N not found` / `is deleted` | Unknown or tombstoned dependency. |
 | `addBlockedBy would create a cycle in the blockedBy graph` | The edge would close a cycle. |

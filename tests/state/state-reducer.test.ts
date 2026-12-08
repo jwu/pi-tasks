@@ -183,12 +183,25 @@ describe('applyTaskMutation — update', () => {
     });
   });
 
-  it('rejects illegal transition done → working', () => {
-    const state = stateWith(task({ id: 1, subject: 'x', status: 'done' }));
-    const result = applyTaskMutation(state, 'update', { id: 1, status: 'working' });
+  it('reopens an existing task and preserves its fields', () => {
+    const completed = task({ id: 1, subject: 'x', status: 'done', blockedBy: [2] });
+    const state = stateWith(completed, task({ id: 2, subject: 'prerequisite', status: 'done' }));
+    const result = applyTaskMutation(state, 'update', {
+      id: 1,
+      status: 'working',
+      activeForm: 'checking follow-up',
+    });
     expect(result.op).toEqual({
-      kind: 'error',
-      message: 'illegal transition done → working',
+      kind: 'update',
+      id: 1,
+      fromStatus: 'done',
+      toStatus: 'working',
+      changed: true,
+    });
+    expect(result.state.tasks[0]).toEqual({
+      ...completed,
+      status: 'working',
+      activeForm: 'checking follow-up',
     });
   });
 
@@ -423,8 +436,8 @@ describe('isTransitionValid', () => {
     expect(isTransitionValid('done', 'done')).toBe(true);
   });
 
-  it('rejects done → working', () => {
-    expect(isTransitionValid('done', 'working')).toBe(false);
+  it('keeps deleted tasks terminal', () => {
+    expect(isTransitionValid('deleted', 'working')).toBe(false);
   });
 
   it('allows done → deleted', () => {

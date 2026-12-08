@@ -197,6 +197,17 @@ text("ok");`),
     expect(listed).toBe('[done] #1 Completion persistence test');
   });
 
+  it('restores a reopened task on an existing completed branch', async () => {
+    const listed = await readAfterResume([
+      toolCall('task', { action: 'create', subject: 'Publish release' }),
+      toolCall('task', { action: 'update', id: 1, status: 'done' }),
+      codemode(
+        `text(await tools.task({ action: "update", id: 1, status: "working", activeForm: "Verify downloads" }));`,
+      ),
+    ]);
+    expect(listed).toBe('[working] #1 Publish release (Verify downloads)');
+  });
+
   it('restores linked native HC launches, renewals and later attachments', async () => {
     const observed = await readAfterResume(
       [

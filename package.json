@@ -1,6 +1,6 @@
 {
   "name": "@johnnywu/pi-tasks",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "A task board for Pi with optional Herdr Core subagent assignments.",
   "type": "module",
   "keywords": ["pi-package", "pi", "herdr", "extension", "task"],
@@ -11,6 +11,7 @@
   },
   "scripts": {
     "test": "vitest run",
+    "test:locales": "LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 bun run test && LANG=zh_CN.UTF-8 LC_ALL=zh_CN.UTF-8 bun run test",
     "typecheck": "bun tsc --noEmit",
     "lint": "bun run format:check && bun run typecheck",
     "format": "prettier --write '{extensions,tests}/**/*.ts' vitest.config.ts",

@@ -127,7 +127,7 @@ export interface TaskMutationParams {
 // ---------------------------------------------------------------------------
 
 const TASK_SUBJECT_DESCRIPTION =
-  'Short, verb-led title naming one verifiable outcome. For a known GitHub item, use Issue #<number> <GitHub title> or PR #<number> <GitHub title> with the original title.';
+  'Title for one verifiable outcome. Prefer Issue #<number> <GitHub title> for a tracked issue, then PR #<number> <GitHub title> for a tracked pull request, then a short, verb-led title. Preserve original GitHub titles.';
 const TASK_ACTIVE_FORM_DESCRIPTION =
   'Short phrase naming the step underway (e.g. testing legacy saves). Update when the step changes. The UI adds parentheses.';
 

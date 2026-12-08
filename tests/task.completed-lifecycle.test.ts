@@ -17,7 +17,7 @@ const theme = {
 
 function mount(ui: ExtensionUIContext) {
   const setWidget = ui.setWidget as ReturnType<typeof vi.fn>;
-  const factory = setWidget.mock.calls[0][1] as (
+  const factory = setWidget.mock.lastCall![1] as (
     tui: { requestRender: () => void },
     factoryTheme: typeof theme,
   ) => { render: (width: number) => string[] };
@@ -46,7 +46,19 @@ async function completedParent() {
   }
   const widget = mount(parent.ui);
   expect(widget.render(100).join('\n')).toContain('finished parent task');
-  return { emit, parent, widget };
+  const update = async (status: 'working' | 'done') => {
+    await tool.execute?.(
+      'tc',
+      { action: 'update', id: 1, status } as never,
+      undefined as never,
+      undefined as never,
+      parent,
+    );
+    for (const handler of captured.events.get('tool_execution_end') ?? []) {
+      await handler({ toolName: 'task', isError: false } as never, parent as never);
+    }
+  };
+  return { emit, parent, update, widget };
 }
 
 describe('done task visibility', () => {
@@ -106,6 +118,21 @@ describe('done task visibility', () => {
     expect(widget.render(100).join('\n')).toContain('finished parent task');
     await emit('agent_start');
     expect(widget.render(100)).toEqual([]);
+  });
+
+  it('shows a reopened completion again and hides it after it is completed a second time', async () => {
+    const { emit, parent, update } = await completedParent();
+    await emit('agent_start');
+    expect(parent.ui.setWidget).toHaveBeenLastCalledWith('pi-tasks', undefined);
+
+    await update('working');
+    const reopened = mount(parent.ui);
+    expect(reopened.render(100).join('\n')).toContain('◐ finished parent task');
+
+    await update('done');
+    expect(reopened.render(100).join('\n')).toContain('✓ finished parent task');
+    await emit('agent_start');
+    expect(parent.ui.setWidget).toHaveBeenLastCalledWith('pi-tasks', undefined);
   });
 
   it('unregisters the panel when its last displayed completion is hidden', () => {

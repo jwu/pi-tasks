@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { createMockCtx, createMockPi } from '@juicesharp/rpiv-test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import registerTask from '../extensions/index.ts';
+import { t } from '../extensions/state/i18n-bridge.ts';
 import { __resetState } from '../extensions/task.ts';
 
 const CONFIG_PATH = join(process.env.XDG_CONFIG_HOME!, 'pi-tasks', 'config.json');
@@ -120,17 +121,16 @@ describe('pi-tasks — collapse/expand shortcut registration', () => {
     };
     const widget = factory({ requestRender }, identityTheme);
 
-    // Before: expanded render carries the task, not the collapse hint.
-    expect(widget.render(200).some((l) => l.includes('ctrl+shift+t to expand'))).toBe(false);
+    const expandHint = t('overlay.expandHint', '{key} to expand').replace('{key}', 'ctrl+shift+t');
+    const showsExpandHint = () => widget.render(200).some((line) => line.includes(expandHint));
+    expect(showsExpandHint()).toBe(false);
 
-    // Toggle → collapses; forced redraw on the height step.
     await captured.shortcuts.get('ctrl+shift+t')?.handler?.(ctx as never);
     expect(requestRender).toHaveBeenCalledWith(true);
-    expect(widget.render(200).some((l) => l.includes('ctrl+shift+t to expand'))).toBe(true);
+    expect(showsExpandHint()).toBe(true);
 
-    // Toggle again → re-expands; hint gone.
     await captured.shortcuts.get('ctrl+shift+t')?.handler?.(ctx as never);
-    expect(widget.render(200).some((l) => l.includes('ctrl+shift+t to expand'))).toBe(false);
+    expect(showsExpandHint()).toBe(false);
   });
 });
 
