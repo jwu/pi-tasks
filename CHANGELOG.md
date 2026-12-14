@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.3.5
+
+- Allow tasks to move directly from `need_you` to `pending` and clear the user request when they do.
+
 ## 0.3.4
 
 - Clarify how to create a task and then use `task update` with `needYou` to request a user decision. Report the relevant update-only field when a call uses it incorrectly.

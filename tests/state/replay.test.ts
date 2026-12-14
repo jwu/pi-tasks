@@ -9,6 +9,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { STATE_ENTRY_TYPE, type Task, type TaskDetails } from '../../extensions/tool/types.ts';
 import { isTaskDetails, replayFromBranch } from '../../extensions/state/replay.ts';
+import { applyTaskMutation } from '../../extensions/state/state-reducer.ts';
 
 function buildBranch(snapshots: TaskDetails[]) {
   const messages = snapshots.map((s) => makeTaskToolResult(s));
@@ -57,6 +58,22 @@ it('restores the previous status names and promotes user requests to need_you', 
   ]);
   expect(restored.tasks[2].needYou).toBe('Accept the patch');
   expect(tasks[2].status).toBe('in_progress');
+});
+
+it('replays a waiting task returned to pending with its request cleared', () => {
+  const waiting = {
+    tasks: [taskFixture(1, 'Review evidence', { status: 'need_you', needYou: 'Accept the patch' })],
+    nextId: 2,
+  };
+  const pending = applyTaskMutation(waiting, 'update', { id: 1, status: 'pending' }).state;
+  const waitingEntry = { type: 'custom', customType: STATE_ENTRY_TYPE, data: waiting };
+  const pendingEntry = { type: 'custom', customType: STATE_ENTRY_TYPE, data: pending };
+  const replay = (...entries: unknown[]) =>
+    replayFromBranch({ sessionManager: { getBranch: () => entries } });
+
+  expect(pending.tasks).toEqual([taskFixture(1, 'Review evidence')]);
+  expect(replay(waitingEntry)).toEqual(waiting);
+  expect(replay(waitingEntry, pendingEntry)).toEqual(pending);
 });
 
 describe('isTaskDetails — defensive type guard', () => {

@@ -10,7 +10,7 @@ import type { TaskStatus } from '../tool/types.ts';
 export const VALID_TRANSITIONS: Record<TaskStatus, ReadonlySet<TaskStatus>> = {
   pending: new Set(['working', 'need_you', 'done', 'deleted']),
   working: new Set(['pending', 'need_you', 'done', 'deleted']),
-  need_you: new Set(['working', 'done', 'deleted']),
+  need_you: new Set(['pending', 'working', 'done', 'deleted']),
   done: new Set(['working', 'deleted']),
   deleted: new Set(),
 };

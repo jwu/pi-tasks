@@ -208,6 +208,18 @@ text("ok");`),
     expect(listed).toBe('[working] #1 Publish release (Verify downloads)');
   });
 
+  it('keeps a task deleted after a rejected status update and session resume', async () => {
+    const observed = await readAfterResume(
+      [
+        toolCall('task', { action: 'create', subject: 'Review release' }),
+        toolCall('task', { action: 'delete', id: 1 }),
+        codemode(`text(await tools.task({ action: "update", id: 1, status: "pending" }));`),
+      ],
+      { action: 'get', id: 1 },
+    );
+    expect(observed).toBe('#1 [deleted] Review release');
+  });
+
   it('restores linked native HC launches, renewals and later attachments', async () => {
     const observed = await readAfterResume(
       [

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Task } from '../../extensions/tool/types.ts';
-import { isTransitionValid } from '../../extensions/state/invariants.ts';
+import { TASK_STATUSES, type Task } from '../../extensions/tool/types.ts';
 import type { TaskState } from '../../extensions/state/state.ts';
 import { applyTaskMutation, changesState } from '../../extensions/state/state-reducer.ts';
 
@@ -451,16 +450,54 @@ it('requires an explicit user request and clears it when work resumes or is acce
   }
 });
 
-describe('isTransitionValid', () => {
-  it('is idempotent on same→same', () => {
-    expect(isTransitionValid('done', 'done')).toBe(true);
+const rejectedTransitions = [
+  ['done', 'pending'],
+  ['done', 'need_you'],
+  ['deleted', 'pending'],
+  ['deleted', 'working'],
+  ['deleted', 'need_you'],
+  ['deleted', 'done'],
+] as const;
+
+it.each(
+  TASK_STATUSES.flatMap((from) =>
+    TASK_STATUSES.filter(
+      (to) => !rejectedTransitions.some(([source, target]) => source === from && target === to),
+    ).map((to) => [from, to] as const),
+  ),
+)('accepts %s → %s', (from, to) => {
+  const needYou = 'Accept the patch';
+  const current = task({
+    id: 1,
+    subject: 'Review evidence',
+    status: from,
+    ...(from === 'need_you' ? { needYou } : {}),
+  });
+  const result = applyTaskMutation(stateWith(current), 'update', {
+    id: 1,
+    status: to,
+    ...(to === 'need_you' && from !== 'need_you' ? { needYou } : {}),
   });
 
-  it('keeps deleted tasks terminal', () => {
-    expect(isTransitionValid('deleted', 'working')).toBe(false);
+  expect(result.op).toMatchObject({ kind: 'update', changed: from !== to });
+  expect(result.state.tasks[0]).toEqual(
+    task({
+      id: 1,
+      subject: current.subject,
+      status: to,
+      ...(to === 'need_you' ? { needYou } : {}),
+    }),
+  );
+});
+
+it.each(rejectedTransitions)('rejects %s → %s', (from, to) => {
+  const state = stateWith(task({ id: 1, subject: 'Review evidence', status: from }));
+  const result = applyTaskMutation(state, 'update', {
+    id: 1,
+    status: to,
+    ...(to === 'need_you' ? { needYou: 'Accept the patch' } : {}),
   });
 
-  it('allows done → deleted', () => {
-    expect(isTransitionValid('done', 'deleted')).toBe(true);
-  });
+  expect(result.op).toEqual({ kind: 'error', message: `illegal transition ${from} → ${to}` });
+  expect(result.state).toBe(state);
 });
