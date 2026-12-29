@@ -16,7 +16,12 @@
 import type { ExtensionUIContext, Theme } from '@earendil-works/pi-coding-agent';
 import type { TuiMouseEvent, TuiMouseEventResult } from '@earendil-works/pi-tui';
 import { type TUI, truncateToWidth } from '@earendil-works/pi-tui';
-import { COLLAPSE_KEY_OFF, getMaxWidgetLines, resolveCollapseKey } from './config.ts';
+import {
+  COLLAPSE_KEY_OFF,
+  createOverlayConfigReader,
+  getMaxWidgetLines,
+  resolveCollapseKey,
+} from './config.ts';
 import { formatStatusLabel, t } from './state/i18n-bridge.ts';
 import { selectHasActive, selectOverlayLayout, selectTaskCounts } from './state/selectors.ts';
 import { getRenderState } from './state/store.ts';
@@ -40,6 +45,7 @@ export class TaskOverlay {
   private completedTaskIdsPendingHide = new Set<number>();
   private hiddenCompletedTaskIds = new Set<number>();
   private lastNextId: number | undefined;
+  private readonly readConfig = createOverlayConfigReader();
   private collapsed = false;
 
   setUICtx(ctx: ExtensionUIContext): void {
@@ -173,7 +179,8 @@ export class TaskOverlay {
     // maxWidgetLines 0 turns the overlay off. Like the collapsed view below, return
     // before the done-display tracking: a task that is never shown must not be
     // queued for hide.
-    const maxWidgetLines = getMaxWidgetLines();
+    const config = this.readConfig();
+    const maxWidgetLines = getMaxWidgetLines(config);
     if (maxWidgetLines === 0) return [];
 
     const snapshot = this.getSnapshot();
@@ -202,7 +209,7 @@ export class TaskOverlay {
     // shortcut was bound and the overlay collapsed) — render a static collapsed
     // label instead of splicing the sentinel into the placeholder.
     if (this.collapsed) {
-      const key = resolveCollapseKey();
+      const key = resolveCollapseKey(config);
       const hint =
         key === COLLAPSE_KEY_OFF
           ? t('overlay.collapsed', OVERLAY_COLLAPSED)

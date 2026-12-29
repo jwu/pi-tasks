@@ -1,6 +1,7 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { ExtensionUIContext } from '@earendil-works/pi-coding-agent';
+import * as rpivConfig from '@juicesharp/rpiv-config';
 import { createMockCtx, createMockPi, createMockUI } from '@juicesharp/rpiv-test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -62,6 +63,75 @@ afterEach(() => {
   __resetState();
   removeConfigFile();
   vi.restoreAllMocks();
+});
+
+it.each([{}, { maxWidgetLines: 3 }])(
+  'refreshes cached %j after five seconds even when file metadata is unchanged',
+  async (initial) => {
+    const { widget } = await setup([{ action: 'create', tasks: [{ subject: 'Demo' }] }]);
+    writeConfigFile('{"maxWidgetLines":0}');
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    // Simulate a transient failure or a same-size edit on a coarse filesystem.
+    const load = vi.spyOn(rpivConfig, 'loadJsonConfig').mockReturnValueOnce(initial);
+    expect(widget.render(40)).not.toEqual([]);
+    clock.mockReturnValue(4999);
+    expect(widget.render(40)).not.toEqual([]);
+    expect(load).toHaveBeenCalledTimes(1);
+    clock.mockReturnValue(5000);
+    expect(widget.render(40)).toEqual([]);
+    clock.mockReturnValue(9999);
+    expect(widget.render(40)).toEqual([]);
+    expect(load).toHaveBeenCalledTimes(2);
+  },
+);
+
+it('reuses unchanged config across frames and follows replacements and fallback paths', async () => {
+  const { widget, overlay } = await setup([{ action: 'create', tasks: [{ subject: 'Demo' }] }]);
+  overlay.toggleCollapse();
+  const render = () => widget.render(40).join('\n');
+  const old = join(process.env.XDG_CONFIG_HOME!, 'rpiv-todo', 'config.json');
+  const legacy = join(process.env.XDG_CONFIG_HOME!, '.config', 'pi-tasks', 'config.json');
+  const key = (letter: string) => JSON.stringify({ collapseKey: `alt+${letter}` });
+  try {
+    expect(render()).toContain('ctrl+shift+t');
+    mkdirSync(dirname(old), { recursive: true });
+    writeFileSync(old, key('a'));
+    expect(render()).toContain('alt+a');
+    mkdirSync(dirname(legacy), { recursive: true });
+    writeFileSync(legacy, key('b'));
+    expect(render()).toContain('alt+b');
+    writeConfigFile(key('c'));
+    utimesSync(CONFIG_PATH, 100, 100);
+    const parse = vi.spyOn(JSON, 'parse');
+    for (let i = 0; i < 100; i++) expect(render()).toContain('alt+c');
+    overlay.toggleCollapse();
+    for (let i = 0; i < 100; i++) widget.render(40);
+    overlay.toggleCollapse();
+    expect(parse.mock.calls.filter(([text]) => text === key('c'))).toHaveLength(1);
+    expect(parse.mock.calls.filter(([text]) => text === key('a'))).toHaveLength(0);
+    const replacement = `${CONFIG_PATH}.new`;
+    writeFileSync(replacement, key('d'));
+    utimesSync(replacement, 100, 100);
+    renameSync(replacement, CONFIG_PATH);
+    expect(render()).toContain('alt+d');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    writeConfigFile('{');
+    // Malformed XDG config shadows the legacy path but still inherits rpiv-todo fields.
+    expect(render()).toContain('alt+a');
+    expect(render()).toContain('alt+a');
+    expect(warn).toHaveBeenCalledTimes(1);
+    writeConfigFile('{"maxWidgetLines":0}');
+    expect(render()).toBe('');
+    removeConfigFile();
+    expect(render()).toContain('alt+b');
+    rmSync(legacy);
+    expect(render()).toContain('alt+a');
+    rmSync(old);
+    expect(render()).toContain('ctrl+shift+t');
+  } finally {
+    rmSync(old, { force: true });
+    rmSync(legacy, { force: true });
+  }
 });
 
 it('keeps an older user request when the overlay overflows and renders newest first', async () => {

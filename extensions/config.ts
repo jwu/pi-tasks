@@ -1,5 +1,13 @@
+import { statSync, type BigIntStats } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import type { GuidanceFields } from '@juicesharp/rpiv-config';
-import { loadJsonConfigWithLegacyFallback, validateGuidanceFields } from '@juicesharp/rpiv-config';
+import {
+  configPath,
+  loadJsonConfig,
+  loadJsonConfigWithLegacyFallback,
+  validateGuidanceFields,
+} from '@juicesharp/rpiv-config';
 
 interface TaskConfig {
   guidance?: GuidanceFields;
@@ -33,12 +41,62 @@ export function loadConfig(): TaskConfig {
   };
 }
 
+// Keep one entry per source per overlay. Probe the same paths as rpiv-config
+// on every render so a newly created XDG file immediately shadows ~/.config.
+function configReader(name: string) {
+  let previous:
+    { path: string; stat: BigIntStats; config: TaskConfig; expiresAt: number } | undefined;
+  return (): TaskConfig => {
+    let path = configPath(name);
+    let stat: BigIntStats | undefined;
+    try {
+      stat = statSync(path, { bigint: true, throwIfNoEntry: false });
+      if (!stat) {
+        const legacy = join(homedir(), '.config', name, 'config.json');
+        if (legacy !== path) {
+          path = legacy;
+          stat = statSync(path, { bigint: true, throwIfNoEntry: false });
+        }
+      }
+    } catch {
+      previous = undefined;
+      return loadJsonConfigWithLegacyFallback<TaskConfig>(name);
+    }
+    if (!stat) {
+      previous = undefined;
+      return {};
+    }
+    // An atomic replacement can preserve both size and modification time.
+    if (
+      previous?.path === path &&
+      previous.stat.dev === stat.dev &&
+      previous.stat.ino === stat.ino &&
+      previous.stat.size === stat.size &&
+      previous.stat.mtimeNs === stat.mtimeNs &&
+      previous.stat.ctimeNs === stat.ctimeNs &&
+      performance.now() < previous.expiresAt
+    ) {
+      return previous.config;
+    }
+    const config = loadJsonConfig<TaskConfig>(path);
+    // Bound stale reads after same-size edits on coarse filesystems or transient
+    // read errors, without retrying malformed JSON on every frame.
+    previous = { path, stat, config, expiresAt: performance.now() + 5000 };
+    return config;
+  };
+}
+
+export function createOverlayConfigReader() {
+  const readOld = configReader('rpiv-todo');
+  const readCurrent = configReader('pi-tasks');
+  return (): TaskConfig => ({ ...readOld(), ...readCurrent() });
+}
+
 /** Content-row budget for the overlay, read fresh on every call (per-render —
  *  no `/reload`). Mirrors warp's getHeartbeatMs: `0` turns the overlay off; a
  *  non-number or any other value below the floor of 3 falls back to the default;
  *  no ceiling. */
-export function getMaxWidgetLines(): number {
-  const config = loadConfig();
+export function getMaxWidgetLines(config = loadConfig()): number {
   const lines = config.maxWidgetLines;
   if (lines === 0) return 0; // off
   if (typeof lines !== 'number' || lines < 3) return DEFAULT_MAX_WIDGET_LINES;
@@ -96,8 +154,7 @@ export function isValidCollapseKeySpec(spec: string): boolean {
  *  Returns DEFAULT_COLLAPSE_KEY when the field is missing/non-string/empty/blank/
  *  invalid, COLLAPSE_KEY_OFF when set to the sentinel, or the lowercased validated
  *  spec. */
-export function resolveCollapseKey(): CollapseKeySpec {
-  const config = loadConfig();
+export function resolveCollapseKey(config = loadConfig()): CollapseKeySpec {
   const raw =
     typeof config.collapseKey === 'string' ? config.collapseKey.trim().toLowerCase() : undefined;
   if (raw === undefined || raw === '') return DEFAULT_COLLAPSE_KEY;

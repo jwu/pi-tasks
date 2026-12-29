@@ -1,18 +1,11 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeEach, vi } from 'vitest';
-
-vi.mock('@juicesharp/rpiv-config', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@juicesharp/rpiv-config')>();
-  return {
-    ...actual,
-    loadJsonConfigWithLegacyFallback: (name: string) =>
-      actual.loadJsonConfig(actual.configPath(name)),
-  };
-});
+import { afterAll, beforeEach } from 'vitest';
 
 const configRoot = mkdtempSync(join(tmpdir(), 'pi-tasks-tests-'));
+// Exercise the real legacy fallback without reading the user's ~/.config.
+process.env.HOME = process.env.USERPROFILE = configRoot;
 process.env.XDG_CONFIG_HOME = configRoot;
 
 beforeEach(async () => {

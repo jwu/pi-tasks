@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.3.6
+
+- Reuse overlay settings between redraws and refresh them when configuration files change.
+
 ## 0.3.5
 
 - Allow tasks to move directly from `need_you` to `pending` and clear the user request when they do.
