@@ -5,6 +5,10 @@
   "type": "module",
   "keywords": ["pi-package", "pi", "herdr", "extension", "task"],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jwu/pi-tasks.git"
+  },
   "files": ["extensions/", "docs/", "!docs/*.png", "!docs/*.jpg", "!docs/*.svg", "CHANGELOG.md", "UPSTREAM-CHANGELOG.md"],
   "engines": {
     "node": ">=22.19.0"
