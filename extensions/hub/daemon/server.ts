@@ -1,4 +1,11 @@
-import { prepareFeedback, prepareFiles, pruneFiles, publicFiles, serveAsset } from './assets.ts';
+import {
+  isVideo,
+  prepareFeedback,
+  prepareFiles,
+  pruneFiles,
+  publicFiles,
+  serveAsset,
+} from './assets.ts';
 import { serveDashboard } from '../web/dashboard.ts';
 import { randomBytes } from 'node:crypto';
 import { createServer, type ServerResponse, type IncomingMessage, type Server } from 'node:http';
@@ -94,10 +101,48 @@ async function feedbackBody(req: IncomingMessage) {
   return { data, files };
 }
 
+function validTime(value: unknown, asset: Asset, hasRegion: boolean) {
+  if (!isVideo(asset.mime) || !isObject(value)) return false;
+  const { startMs, endMs } = value;
+  return (
+    Object.keys(value).length === (endMs === undefined ? 1 : 2) &&
+    typeof startMs === 'number' &&
+    Number.isSafeInteger(startMs) &&
+    startMs >= 0 &&
+    (endMs === undefined ||
+      (!hasRegion && typeof endMs === 'number' && Number.isSafeInteger(endMs) && endMs > startMs))
+  );
+}
+
+function validRegion(value: unknown, asset: Asset) {
+  if (!isObject(value) || Object.keys(value).length !== 4) return false;
+  const { x, y, width, height } = value;
+  return (
+    (isVideo(asset.mime) ||
+      (['image/jpeg', 'image/png', 'image/webp'].includes(asset.mime) &&
+        Number.isSafeInteger(asset.width) &&
+        Number.isSafeInteger(asset.height) &&
+        (asset.width ?? 0) > 0 &&
+        (asset.height ?? 0) > 0)) &&
+    typeof x === 'number' &&
+    typeof y === 'number' &&
+    typeof width === 'number' &&
+    typeof height === 'number' &&
+    x >= 0 &&
+    y >= 0 &&
+    x < 1 &&
+    y < 1 &&
+    width > 0 &&
+    height > 0 &&
+    x + width <= 1 &&
+    y + height <= 1
+  );
+}
+
 function validReferences(
   value: unknown,
   note: string,
-  assets: number,
+  assets: Asset[],
   attachments: number,
 ): value is ReviewReference[] {
   if (!Array.isArray(value) || value.length > 128) return false;
@@ -105,8 +150,10 @@ function validReferences(
   const splitsPair = (offset: number) => (note.codePointAt(offset - 1) ?? 0) > 0xffff;
   let previousEnd = 0;
   for (const ref of value) {
-    if (!isObject(ref) || Object.keys(ref).length !== 4) return false;
-    const { start, end, source, index } = ref;
+    if (!isObject(ref)) return false;
+    const { start, end, source, index, region, time } = ref;
+    if (Object.keys(ref).length !== 4 + Number(region !== undefined) + Number(time !== undefined))
+      return false;
     if (
       typeof start !== 'number' ||
       !Number.isSafeInteger(start) ||
@@ -121,7 +168,13 @@ function validReferences(
       typeof index !== 'number' ||
       !Number.isSafeInteger(index) ||
       index < 0 ||
-      index >= (source === 'asset' ? assets : attachments)
+      index >= (source === 'asset' ? assets.length : attachments) ||
+      (time !== undefined &&
+        (source !== 'asset' || !validTime(time, assets[index], region !== undefined))) ||
+      (region !== undefined &&
+        (source !== 'asset' ||
+          (isVideo(assets[index].mime) && !time) ||
+          !validRegion(region, assets[index])))
     )
       return false;
     previousEnd = end;
@@ -170,7 +223,13 @@ export async function startServer() {
       path: resolve(home, 'assets', digest),
     });
     const event: Commit = payload(snapshot, snapshot.attachments?.map(localFile));
+    if (snapshot.finalized && snapshot.finalAssetIndex !== undefined) {
+      const selected = snapshot.publication?.assets?.[snapshot.finalAssetIndex];
+      if (selected) event.finalAsset = localFile(selected);
+    }
     if (snapshot.references?.length) {
+      if (snapshot.references.some((ref) => ref.region || ref.time))
+        event.revision = snapshot.revision;
       const seen = new Set<string>();
       event.referenceFiles = [];
       for (const { source, index, start, end } of snapshot.references) {
@@ -284,6 +343,7 @@ export async function startServer() {
             archived,
             revision,
             revisionRequested: store.revisionRequested(uid, revision),
+            finalized: store.finalized(uid, revision),
             sessionId,
             sessionName,
             cwd,
@@ -304,7 +364,7 @@ export async function startServer() {
       const file = feedback
         ? store.feedback(uid, revision, Number(index))
         : store.detail(uid, revision)?.card.assets?.[Number(index)];
-      return serveAsset(res, home, file, query, req.method === 'HEAD');
+      return serveAsset(res, home, file, query, req.method === 'HEAD', req.headers.range);
     }
     const review = /^\/api\/reviews\/([^/]+)(\/frame)?$/.exec(path);
     if (get && review) {
@@ -352,6 +412,7 @@ export async function startServer() {
         ...publicFiles(card),
         taskId: card.taskScope === store.scopeOf(sessionId) ? linkedTask(card) : undefined,
         hasFrame: !!card.html,
+        canFinalize: !historical && store.canFinalize(card),
         publishedAt: detail.publishedAt,
         answer,
         versions,
@@ -459,6 +520,12 @@ export async function startServer() {
         : { data: await body(req), files: [] };
       const card = store.cards.get(action[1]);
       if (!card) return json(res, { error: 'Unknown card' }, 404);
+      const finalize = data.finalize === true;
+      if (
+        data.finalize !== undefined &&
+        (!finalize || action[2] !== 'commit' || typeof data.revision !== 'string' || !data.revision)
+      )
+        return json(res, { error: '定稿须提交当前审核版本' }, 400);
       if (data.revision !== undefined && data.revision !== card.revision) {
         return json(res, { error: 'This card changed. Reload to review it.' }, 409);
       }
@@ -473,19 +540,38 @@ export async function startServer() {
         return json(res, { error: 'Card already resolved' }, 409);
       const { action: choice = 'commit', committedState = {}, note = '', references } = data;
       if (
-        ['files', 'attachments', 'assets', 'path', 'digest', 'referenceFiles'].some(
-          (key) => key in data,
-        ) ||
+        [
+          'files',
+          'attachments',
+          'assets',
+          'path',
+          'digest',
+          'referenceFiles',
+          'finalAsset',
+          'finalAssetIndex',
+          'finalized',
+        ].some((key) => key in data) ||
         (choice !== 'commit' && choice !== 'dismiss') ||
         !isObject(committedState) ||
         typeof note !== 'string' ||
         (references !== undefined &&
-          (!validReferences(references, note, card.assets?.length ?? 0, files.length) ||
+          (!validReferences(references, note, card.assets ?? [], files.length) ||
             (references.length > 0 && data.revision === undefined))) ||
         (data.revisionRequested !== undefined &&
           (data.revisionRequested !== true || choice !== 'commit' || card.kind !== 'decision'))
       ) {
         return json(res, { error: 'Invalid submission' }, 400);
+      }
+      if (finalize) {
+        if (
+          card.kind !== 'decision' ||
+          choice !== 'commit' ||
+          data.revisionRequested ||
+          committedState['审核意见'] === '退回修改'
+        )
+          return json(res, { error: '只能确认并采用待审稿件，不能同时退回或忽略' }, 400);
+        if (!store.canFinalize(card))
+          throw new Conflict('任务关联已失效或已有固定版本，请刷新后查看任务结果。');
       }
       if (choice === 'commit') {
         const pair = store.detail(card.uid)?.card.images;
@@ -512,6 +598,7 @@ export async function startServer() {
         data.revisionRequested === true,
         attachments,
         references,
+        finalize,
       );
       changed(card.sessionId, snapshot);
       return json(res, {

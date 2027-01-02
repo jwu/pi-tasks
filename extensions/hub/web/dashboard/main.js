@@ -1,4 +1,5 @@
 import '@ui-sdk/web/tabs';
+import { trackFocus } from '../focus.ts';
 import { mountVersions, resultMatches, resultRow } from './results.js';
 import {
   el as node,
@@ -10,6 +11,7 @@ import {
   mountReview,
 } from './reviews.js';
 
+trackFocus(document);
 const byId = (id) => document.getElementById(id);
 const labels = { working: '进行中', need_you: '待你处理', done: '已完成', pending: '未开始' };
 let sessions = new Map();
@@ -20,6 +22,7 @@ let resultId = '';
 let fileMode = false;
 let renderedResults;
 let detail;
+let setFinalizationAllowed;
 let page;
 const tabs = document.querySelector('ui-tabs');
 const pending = (item) => item.status === 'pending' || item.status === 'unread';
@@ -73,12 +76,21 @@ function syncResultLink() {
   if (!crumbs) return;
   const existing = crumbs.querySelector('.to-results');
   const session = sessions.get(selected);
-  const linked = session?.results?.some(
-    (r) =>
-      r.taskId === id &&
-      r.uid === detail.uid &&
-      r.versions?.some((v) => v.revision === detail.revision),
-  );
+  const record = session?.results?.find((r) => r.taskId === id && r.uid === detail.uid);
+  const linked = record?.versions?.some((v) => v.revision === detail.revision);
+  const adopted = record?.versions?.find((v) => v.revision === record.adoptedRevision);
+  const pinned = crumbs.querySelector('.pinned-result');
+  if (detail.status === 'pending' && adopted) {
+    const target =
+      pinned ??
+      link(
+        '查看已采用版本',
+        '/tasks?results=' + id + '&item=' + encodeURIComponent(record.uid) + '#' + selected,
+        'pinned-result',
+      );
+    target.title = adopted.title;
+    if (!pinned) crumbs.append(target);
+  } else pinned?.remove();
   if (!linked) existing?.remove();
   else if (!existing)
     crumbs.append(link('查看成果', '/tasks?results=' + id + '#' + selected, 'to-results'));
@@ -375,6 +387,12 @@ async function refresh() {
     if (detail) {
       syncResultLink();
       const item = reviews.find((r) => r.uid === detail.uid);
+      if (item?.status === 'pending' && item.revision === detail.revision && detail.taskId) {
+        const pinned = results.some(
+          (r) => r.uid === item.uid && r.taskId === detail.taskId && r.adoptedRevision,
+        );
+        setFinalizationAllowed?.(item.taskId === detail.taskId && !pinned);
+      }
       if (
         !detail.historical &&
         (!item ||
@@ -412,6 +430,7 @@ async function route() {
   if (query.get('view') === 'assets') fileMode = query.get('mode') === 'files';
   renderedResults = undefined;
   detail = undefined;
+  setFinalizationAllowed = undefined;
   byId('changed').hidden = true;
   byId('board').hidden = !!uid || !!resultTask;
   const panel = byId('detail');
@@ -443,7 +462,7 @@ async function route() {
     detail = card;
     document.title = card.title + ' · Pi Tasks';
     render();
-    mountReview(panel, card, signal, () => {
+    setFinalizationAllowed = mountReview(panel, card, signal, () => {
       route();
       refresh();
     });

@@ -22,7 +22,11 @@ export const base = `
 * { box-sizing: border-box; min-width: 0 }
 body { margin: 0; overflow-wrap: anywhere }
 ::selection { background: var(--ui-accent); color: var(--ui-on-accent) }
-:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 3px }
+:focus { outline: none }
+:root:not([data-quiet-focus]) :focus-visible { box-shadow: inset 0 -2px var(--ui-accent) }
+@media (forced-colors:active) {
+  :root:not([data-quiet-focus]) :focus-visible { outline: 2px solid Highlight; outline-offset: -2px }
+}
 a { color: var(--ui-accent); text-underline-offset: .18em }
 code, pre { font: .9em/1.6 var(--ui-mono); white-space: pre-wrap }
 code { background: var(--ui-surface); padding: .1em .25em; border-radius: .2rem }
@@ -143,7 +147,7 @@ a:hover,.quiet:hover { text-decoration: underline; text-underline-offset: .22em 
 .headline { align-items: baseline; justify-content: space-between }
 .headline h3 { flex: 1 1 65% }
 .headline h3 a { text-decoration: none; color: inherit }
-.headline h3 a:is(:hover,:focus-visible) { color: var(--ui-accent); text-decoration: underline; text-underline-offset: .2em }
+.headline h3 a:hover, :root:not([data-quiet-focus]) .headline h3 a:focus-visible { color: var(--ui-accent); text-decoration: underline; text-underline-offset: .2em }
 .tabs,.crumbs { border-bottom: 1px solid var(--ui-border); margin: .75rem 0 1.25rem; gap: .2rem 1.35rem; font-size: .9375rem }
 .tabs a { color: var(--ui-muted); border-bottom: 2px solid transparent }
 .tabs a[aria-current] { color: var(--ui-accent); border-color: currentColor }

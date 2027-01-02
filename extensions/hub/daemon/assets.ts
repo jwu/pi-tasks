@@ -36,7 +36,19 @@ async function inspectImage(file: string, tmp: string, mime: string) {
   return { width: rotated ? data.height : data.width, height: rotated ? data.width : data.height };
 }
 
+export const isVideo = (mime: string) => mime === 'video/mp4' || mime === 'video/webm';
+
 function mediaType(magic: Buffer) {
+  if (
+    magic.toString('latin1', 4, 8) === 'ftyp' &&
+    /^(isom|iso[2-9]|mp4[12]|avc1|M4V |dash)$/.test(magic.toString('latin1', 8, 12))
+  )
+    return 'video/mp4';
+  if (
+    magic.subarray(0, 4).equals(Buffer.from('1a45dfa3', 'hex')) &&
+    magic.subarray(4, 64).includes(Buffer.from('4282847765626d', 'hex'))
+  )
+    return 'video/webm';
   return magic.subarray(0, 3).equals(Buffer.from([255, 216, 255]))
     ? 'image/jpeg'
     : magic.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))
@@ -70,8 +82,8 @@ async function ingest(
     const before = await handle.stat();
     if (!before.isFile() || before.size > maxBytes)
       throw Error('Expected a regular file up to 512 MiB');
-    const magic = Buffer.alloc(12);
-    await handle.read(magic, 0, 12, 0);
+    const magic = Buffer.alloc(64);
+    await handle.read(magic, 0, magic.length, 0);
     const mime = mediaType(magic);
     if (comparison && !imageFormats.includes(mime)) throw Error('Expected JPEG, PNG or WebP');
     const hash = createHash('sha256');
@@ -205,12 +217,22 @@ export function publicFiles(card: Pick<Card, 'uid' | 'revision' | 'assets' | 'im
   return { assets, images };
 }
 
+// A browser may request the tail containing the MP4 index before streaming.
+export function byteRange(header: string, size: number) {
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
+  if (!match || (!match[1] && !match[2]) || size <= 0) return;
+  const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+  const end = match[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1;
+  if (start <= end) return { start, end };
+}
+
 export async function serveAsset(
   res: ServerResponse,
   home: string,
   asset: Asset | undefined,
   query: URLSearchParams,
   head: boolean,
+  range?: string,
 ) {
   const thumbnail = query.has('thumbnail');
   if (!asset || !digestPattern.test(asset.digest) || (thumbnail && !asset.width))
@@ -220,20 +242,27 @@ export async function serveAsset(
   if (!handle) return res.writeHead(404).end();
   try {
     const mime = thumbnail ? 'image/webp' : asset.mime;
-    const download = query.has('download') || !imageFormats.includes(mime);
+    const video = isVideo(mime);
+    const download = query.has('download') || (!imageFormats.includes(mime) && !video);
+    const size = (await handle.stat()).size;
+    if (video) res.setHeader('Accept-Ranges', 'bytes');
+    const partial = video && range && !head ? byteRange(range, size) : undefined;
+    if (video && range && !head && !partial)
+      return res.writeHead(416, { 'Content-Range': 'bytes */' + size }).end();
+    if (partial) res.setHeader('Content-Range', `bytes ${partial.start}-${partial.end}/${size}`);
     const name = encodeURIComponent(asset.name).replace(
       /['()*]/g,
       (c) => '%' + c.charCodeAt(0).toString(16),
     );
-    res.writeHead(200, {
+    res.writeHead(partial ? 206 : 200, {
       'Content-Type': mime,
-      'Content-Length': (await handle.stat()).size,
+      'Content-Length': partial ? partial.end - partial.start + 1 : size,
       'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename*=UTF-8''${name}`,
       'Cross-Origin-Resource-Policy': 'same-origin',
       'Content-Security-Policy': "default-src 'none'; sandbox",
     });
     if (head) return res.end();
-    await pipeline(handle.createReadStream({ autoClose: false }), res);
+    await pipeline(handle.createReadStream({ autoClose: false, ...partial }), res);
   } finally {
     await handle.close();
   }

@@ -74,7 +74,7 @@ const parameters = Type.Object({
       {
         maxItems: 24,
         description:
-          'Local deliverables to copy and make available for download. Only include files intended for the reviewer.',
+          'Local deliverables to copy and make available for download. In a decision without a native image pair, the first MP4 or WebM plays inline alongside the HTML and images, regardless of its position in the attachment list. Only include files intended for the reviewer.',
       },
     ),
   ),
@@ -161,19 +161,45 @@ function referenceMarker(label: string, position: number) {
   return `【${JSON.stringify(label).slice(1, -1)} #${position + 1}】`;
 }
 
-function formatNote({ note, references, referenceFiles }: Commit) {
+function percent(value: number) {
+  return `${Number((value * 100).toPrecision(8))}%`;
+}
+
+function formatNote({ note, references, referenceFiles, revision }: Commit) {
   if (!references?.length || !referenceFiles?.length) return note;
   let text = '';
   let cursor = 0;
-  for (const { start, end, source, index } of references) {
+  for (const { start, end, source, index, region, time } of references) {
     const position = referenceFiles.findIndex(
       (file) => file.source === source && file.index === index,
     );
     if (position < 0) continue;
     text += note.slice(cursor, start) + referenceMarker(note.slice(start, end), position);
+    if (time) {
+      const interval =
+        time.endMs === undefined
+          ? `时间点 ${time.startMs} ms`
+          : `片段 ${time.startMs}–${time.endMs} ms`;
+      text += `（revision ${revision}，${interval}）`;
+    }
+    if (region) {
+      const { x, y, width, height } = region;
+      text += `（${time ? '按视频画面方向' : 'revision ' + revision + '，按原图显示方向'}，区域左上角 x=${percent(x)}、y=${percent(y)}，宽 ${percent(width)}、高 ${percent(height)}）`;
+    }
     cursor = end;
   }
   return text + note.slice(cursor);
+}
+
+function formatFinalization({ finalized, finalAsset, finalAssetIndex }: Commit) {
+  if (!finalized) return '';
+  let text =
+    finalAssetIndex === undefined
+      ? '本轮稿件整体定稿。'
+      : `已选定稿件文件 ${finalAssetIndex + 1}。`;
+  if (finalAsset)
+    text = `选定文件（本机共享原件只读，如需编辑请先另存副本）\n\n    ${JSON.stringify(finalAsset.name)}\n    ${finalAsset.path}`;
+  return `${text}\n\n定稿不会自动完成任务，请按任务验收条件核对剩余工作。\n\n`;
 }
 
 function format(commit: Commit) {
@@ -184,9 +210,16 @@ function format(commit: Commit) {
   const otherFiles = commit.attachments?.filter(
     (_, index) => !referenced.some((file) => file.source === 'attachment' && file.index === index),
   );
-  const verb = revise ? '退回修改' : commit.action === 'dismiss' ? 'Dismissed' : 'Committed';
+  const verb = commit.finalized
+    ? '已确认并采用'
+    : revise
+      ? '退回修改'
+      : commit.action === 'dismiss'
+        ? 'Dismissed'
+        : 'Committed';
   return (
     `**${verb} ${commit.kind} — ${commit.title}** (${commit.cardId})\n\n` +
+    formatFinalization(commit) +
     (revise
       ? `请根据审核意见修改原稿，使用 present_ui 重新送审。沿用原来的 ${commit.taskId ? 'task_id=' + commit.taskId + ' 和 ' : ''}card_id=${JSON.stringify(commit.cardId)}，并说明本轮修改内容。\n\n`
       : '') +

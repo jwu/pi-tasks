@@ -1,3 +1,4 @@
+import { previewVideo, playable, primaryVideo, videoPoster } from './video.js';
 import { previewImages } from './preview.js';
 import { imageCompare } from './compare.js';
 import { reviewEditor } from './composer.js';
@@ -28,7 +29,7 @@ export function renderReview(item) {
   row.append(
     el(
       'small',
-      item.revisionRequested ? '已退回修改' : status[item.status],
+      item.finalized ? '已定稿' : item.revisionRequested ? '已退回修改' : status[item.status],
       item.status === 'pending' ? 'decision' : item.status === 'unread' ? 'brief' : '',
     ),
     el('strong', item.title),
@@ -54,7 +55,12 @@ export async function request(path, data) {
   if (res.status === 413) throw Error('提交内容过大，请减少附件后重试。');
   if (res.status === 400 && data instanceof FormData)
     throw Error('提交失败，请检查附件和审核内容后重试。');
-  if (res.status === 409) throw Error('此审核已更新或已处理，请重新加载后再查看。');
+  if (res.status === 409) {
+    const conflict = await res.json().catch(() => null);
+    if (typeof conflict?.error === 'string' && /[\u4e00-\u9fff]/.test(conflict.error))
+      throw Error(conflict.error);
+    throw Error('此审核已更新或已处理，请重新加载后再查看。');
+  }
   if (!res.ok)
     throw Error(res.status === 404 ? '找不到这条审核记录。' : '操作未成功，请检查连接后重试。');
   return res.json();
@@ -75,7 +81,7 @@ function fileSize(bytes) {
   return `${Number(bytes.toFixed(1))} ${['B', 'KB', 'MB', 'GB'][unit]}`;
 }
 
-export function renderAsset(asset) {
+export function renderAsset(asset, composer, { player } = {}) {
   const { name, label, mime, bytes, width, height } = asset;
   const row = el('li');
   const image = ['image/jpeg', 'image/png', 'image/webp'].includes(mime);
@@ -91,6 +97,7 @@ export function renderAsset(asset) {
     previewImages(
       rows.map((item) => ({
         src: item.dataset.previewSrc,
+        onRegion: composer?.regionHandler?.(item.dataset.previewSrc),
         name: item.dataset.previewName,
         label: item.dataset.previewLabel,
         download: item.querySelector('[download]')?.href,
@@ -119,6 +126,21 @@ export function renderAsset(asset) {
   const dimensions = width && height ? `　${width} × ${height} px` : '';
   info.append(el('p', `${format}　${fileSize(bytes)}${dimensions}`));
   row.append(info);
+  if (playable(asset) && assetUrl(asset.url)) {
+    const open = (trigger) =>
+      previewVideo(asset, trigger, { onMark: composer?.videoHandler?.(asset), play: true });
+    row.prepend(
+      videoPoster(
+        asset,
+        open,
+        (duration) => info.querySelector('p').append('　' + duration),
+        player,
+      ),
+    );
+    const play = el('button', '播放视频', 'asset-view');
+    play.onclick = () => open(play);
+    row.append(play);
+  }
   if (original) {
     const view = el('button', '预览', 'asset-view');
     view.onclick = openPreview;
@@ -134,6 +156,22 @@ export function renderAsset(asset) {
   return row;
 }
 
+// Resolve the original asset by its immutable index, even for duplicate names.
+export function finalFile(version, assets) {
+  if (!version?.finalized) return;
+  const file = assets?.[version.finalAssetIndex];
+  const row = el('div', '', 'final-file');
+  row.append(el('strong', file ? '定稿方案　' + (file.label || file.name) : '整轮定稿'));
+  const url = file && assetUrl(file.download);
+  if (url) {
+    const download = el('a', '下载定稿原图');
+    download.href = url;
+    download.download = file.name;
+    row.append(download);
+  }
+  return row;
+}
+
 function stamp(value) {
   if (!value || !Number.isFinite(Date.parse(value))) return '';
   return new Date(value).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
@@ -145,14 +183,15 @@ function renderNote(card) {
   const { note, references = [], attachments } = card.answer;
   const paragraph = el('p', '', 'round-note');
   let offset = 0;
-  for (const { start, end, source, index } of references) {
+  for (const { start, end, source, index, region, time } of references) {
     const file = (source === 'asset' ? card.assets : attachments)?.[index];
     if (!file || start < offset || end <= start || end > note.length) continue;
     const download = assetUrl(file.download);
     if (!download) continue;
     paragraph.append(note.slice(offset, start));
     const src = file.width && assetUrl(file.url);
-    const chip = el(src ? 'button' : 'a', '', 'mention-chip');
+    const video = playable(file) && assetUrl(file.url);
+    const chip = el(src || video ? 'button' : 'a', '', 'mention-chip');
     chip.title = file.name;
     const label = note.slice(start, end);
     if (src) {
@@ -161,7 +200,13 @@ function renderNote(card) {
       img.src = assetUrl(file.thumbnail) || src;
       chip.append(img);
       chip.onclick = () =>
-        previewImages([{ src, label, name: file.name, download, origin: () => img }], 0, chip);
+        previewImages(
+          [{ src, label, name: file.name, download, region, origin: () => img }],
+          0,
+          chip,
+        );
+    } else if (video) {
+      chip.onclick = () => previewVideo(file, chip, { time, region });
     } else {
       chip.href = download;
       chip.download = file.name;
@@ -241,7 +286,7 @@ function imageName(image) {
 
 // Reflow the original sections instead of moving or cloning their iframes.
 // This preserves both custom form state and the current image decision.
-function comparison(root, timeline, card, versions) {
+function comparison(root, timeline, card, versions, composer) {
   const toolbar = el('div', '', 'round-tools');
   const toggle = el('button', '与上一轮对比');
   const selector = el('select');
@@ -299,7 +344,11 @@ function comparison(root, timeline, card, versions) {
     function draw() {
       const images = galleries.map((files, i) => {
         const file = files[picks.get(sides[i].revision) ?? 0];
-        return { ...file, label: labels[i] + '　' + imageName(file) };
+        return {
+          ...file,
+          label: labels[i] + '　' + imageName(file),
+          onRegion: i === 1 ? composer?.regionHandler(file.src) : undefined,
+        };
       });
       display.replaceChildren(imageCompare({ images, singleLabels: labels, view }));
     }
@@ -349,8 +398,8 @@ function comparison(root, timeline, card, versions) {
 
 // Load saved publications near the viewport, keeping the current draft mounted.
 // A receipt's revision, never the current uid alone, identifies its files and frame.
-function historyRounds(parent, card, versions, signal) {
-  const register = comparison(parent.parentElement, parent, card, versions);
+function historyRounds(parent, card, versions, signal, composer) {
+  const register = comparison(parent.parentElement, parent, card, versions, composer);
   const pending = new Map();
   const observer = new IntersectionObserver(
     (entries) => {
@@ -406,6 +455,7 @@ function historyRounds(parent, card, versions, signal) {
 // Detail owns its listeners until the next route. Background task events must
 // never tear down the iframe, reset the comparison or discard a typed note.
 export function mountReview(root, card, signal, reload) {
+  let setFinalizationAllowed;
   const { uid, revision, historical, sessionId } = card;
   const pending = !historical && card.status === 'pending';
   const session = '#' + encodeURIComponent(sessionId);
@@ -415,7 +465,11 @@ export function mountReview(root, card, signal, reload) {
     link('审核与简报', '/tasks?view=reviews' + session),
   );
   if (card.taskId) crumbs.append(el('code', `#${card.taskId}`));
-  const state = returned(card.answer) ? '已退回修改' : status[card.status];
+  const state = card.answer?.finalized
+    ? '已定稿'
+    : returned(card.answer)
+      ? '已退回修改'
+      : status[card.status];
   crumbs.append(el('small', historical ? '历史版本' : state, pending ? 'decision' : ''));
   if (historical) crumbs.append(link('查看最新版', reviewPath(uid)));
   if (card.kind === 'decision') {
@@ -440,7 +494,7 @@ export function mountReview(root, card, signal, reload) {
       : undefined;
     mountContent(round(timeline, card, number, true), card, signal, reload, composer);
     if (!historical && versions.length) {
-      historyRounds(timeline, card, versions, signal);
+      historyRounds(timeline, card, versions, signal, composer);
       const top = el('button', '↑ 回到最新一轮', 'round-link');
       top.onclick = () => {
         root.querySelector('h1').focus({ preventScroll: true });
@@ -448,7 +502,10 @@ export function mountReview(root, card, signal, reload) {
       };
       content.append(top);
     }
-    if (composer) root.append(composer.editor);
+    if (composer) {
+      root.append(composer.editor);
+      setFinalizationAllowed = composer.setFinalizationAllowed;
+    }
   } else {
     root.replaceChildren(crumbs, el('h1', card.title));
     mountContent(root, card, signal, reload);
@@ -460,6 +517,7 @@ export function mountReview(root, card, signal, reload) {
   const title = root.querySelector('h1');
   title.tabIndex = -1;
   title.focus({ preventScroll: true });
+  return setFinalizationAllowed;
 }
 
 function mountContent(root, card, signal, reload, composer) {
@@ -469,6 +527,15 @@ function mountContent(root, card, signal, reload, composer) {
   const base = `/api/cards/${encodeURIComponent(uid)}/`;
   const session = '#' + encodeURIComponent(sessionId);
   if (card.summaryMarkdown) root.append(el('p', card.summaryMarkdown, 'summary'));
+  let player;
+  const mainVideo = reload && primaryVideo(card);
+  if (mainVideo && assetUrl(mainVideo.url)) {
+    player = previewVideo(mainVideo, null, {
+      mount: root,
+      signal,
+      onMark: composer?.videoHandler(mainVideo),
+    });
+  }
   if (card.links?.length) {
     const links = el('div', '', 'actions');
     for (const item of card.links) {
@@ -497,7 +564,9 @@ function mountContent(root, card, signal, reload, composer) {
     }
   }
   if (images) {
-    root.append(imageCompare({ images: nativeImages(card) }));
+    const pair = nativeImages(card);
+    for (const item of pair) item.onRegion = composer?.regionHandler(item.src);
+    root.append(imageCompare({ images: pair }));
   } else if (card.hasFrame) {
     const frame = el('iframe');
     // randomUUID is unavailable on HTTP LAN dashboards.
@@ -536,7 +605,11 @@ function mountContent(root, card, signal, reload, composer) {
   }
   if (card.assets?.length) {
     const list = el('ul', '', 'assets');
-    list.append(...card.assets.map(renderAsset));
+    list.append(
+      ...card.assets.map((file) =>
+        renderAsset(file, composer, { player: file === mainVideo ? player : undefined }),
+      ),
+    );
     if (images && card.assets.every((file) => images.some((item) => item.src === file.url))) {
       const originals = el('details', '', 'round-originals');
       originals.append(el('summary', '查看原文件'), list);
@@ -553,11 +626,13 @@ function mountContent(root, card, signal, reload, composer) {
   else {
     if (answer) {
       const heading = el('div', '', 'round-head');
-      const result = returned(answer)
-        ? '退回修改'
-        : answer.action === 'dismiss'
-          ? '不采纳并关闭'
-          : '已提交';
+      const result = answer.finalized
+        ? '已定稿'
+        : returned(answer)
+          ? '退回修改'
+          : answer.action === 'dismiss'
+            ? '不采纳并关闭'
+            : '已提交';
       heading.append(
         el('strong', '审核意见'),
         el('span', result, 'round-status'),
@@ -565,9 +640,15 @@ function mountContent(root, card, signal, reload, composer) {
       );
       const response = el('div', '', 'round-answer');
       response.append(heading);
+      const final = finalFile(answer, card.assets);
+      if (final) response.append(final);
       const preview = el('dl', '', 'draft');
       for (const [key, value] of Object.entries(answer.committedState ?? {})) {
-        if (key === '审核意见' && value === '退回修改' && returned(answer)) continue;
+        if (
+          key === '审核意见' &&
+          ((value === '退回修改' && returned(answer)) || (images && answer.finalized))
+        )
+          continue;
         preview.append(
           el('dt', images && key === '审核意见' ? '所选方案' : key),
           el('dd', typeof value === 'object' ? JSON.stringify(value) : String(value)),

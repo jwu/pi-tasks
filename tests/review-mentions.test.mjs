@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 
+// On macOS, launching the installed browser can prompt for Chrome Safe Storage
+// even with a temporary profile. Only run there with an explicit test binary.
 const chrome = [
   process.env.CHROME_BIN,
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/usr/bin/google-chrome',
-  '/usr/bin/chromium',
+  ...(process.platform === 'darwin' ? [] : ['/usr/bin/google-chrome', '/usr/bin/chromium']),
 ].find((path) => path && existsSync(path));
 
 // Exercise the browser's real Selection/Range APIs without a DOM shim.
@@ -122,6 +122,25 @@ function exercise(bindMentions) {
   input.querySelector('.missing').click();
   key('Enter');
   check(editor.read().note === '图二图二', 'repair all occurrences');
+  items = [a];
+  editor.setText('原备注');
+  const first = { x: 0.2, y: 0.4, width: 0.3, height: 0.2 };
+  const second = { ...first, x: 0.6 };
+  editor.addRegion(0, first);
+  type('降低亮度');
+  editor.addRegion(0, second);
+  type('保留');
+  editor.refresh();
+  const marked = editor.read();
+  check(
+    marked.note === '原备注\n图一 区域1降低亮度\n图一 区域2保留',
+    'region lines ' + marked.note,
+  );
+  check(marked.references.length === 2 && marked.references[1].region === second, 'two regions');
+  const { start, end } = marked.references[0];
+  check(marked.note.slice(start, end) === '图一 区域1', 'region offset');
+  input.querySelector('.region-chip').remove();
+  check(editor.read().references[0].region === second, 'delete a region');
   controller.abort();
   type('@');
   check(menu.hidden, 'abort');
@@ -144,6 +163,8 @@ test.skipIf(!chrome)(
         chrome,
         [
           '--headless',
+          '--use-mock-keychain',
+          '--password-store=basic',
           '--no-first-run',
           '--disable-background-networking',
           '--user-data-dir=' + profile,

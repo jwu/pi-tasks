@@ -1,3 +1,4 @@
+import { previewVideo, timeLabel, videoPoster } from './video.js';
 import { previewImages } from './preview.js';
 import { bindMentions } from './mentions.js';
 
@@ -50,6 +51,16 @@ export function referenceItems(assets, uploads) {
   return items;
 }
 
+// The outcome is independent of the image currently displayed in comparison.
+export function reviewChoice(card, choice) {
+  const requested = choice.startsWith('final:');
+  const index = requested ? choice.slice(6) : choice;
+  const label = card.images?.[index]?.label;
+  const finalize =
+    card.canFinalize === true && requested && (card.images ? !!label : index === 'round');
+  return { finalize, label };
+}
+
 // The host owns the entire draft. Historical sections and comparison controls
 // never create another editor or hold references to the selected files.
 export function reviewEditor(card, number, signal, submit) {
@@ -69,6 +80,7 @@ export function reviewEditor(card, number, signal, submit) {
         <button class="primary" title="提交审核" aria-label="提交审核"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
       </div>
     </div>
+    <p class="decision-hint" id="decision-hint" aria-live="polite"></p>
     <p role="status" class="feedback"></p>`;
   const find = (selector) => editor.querySelector(selector);
   const note = find('.review-note');
@@ -85,7 +97,29 @@ export function reviewEditor(card, number, signal, submit) {
   const files = new Map();
   let sequence = 0;
   const items = () => referenceItems(card.assets ?? [], [...files.values()]);
-  const mentions = bindMentions(note, find('.mention-menu'), items, signal);
+  const mentions = bindMentions(
+    note,
+    find('.mention-menu'),
+    items,
+    signal,
+    (index, region, chip, time) => {
+      const file = card.assets[index];
+      if (time) return previewVideo(file, chip, { time, region });
+      previewImages(
+        [
+          {
+            src: file.url,
+            label: chip.textContent,
+            name: file.name,
+            download: file.download,
+            region,
+          },
+        ],
+        0,
+        chip,
+      );
+    },
+  );
   const mentionToggle = find('.mention-toggle');
   mentionToggle.onmousedown = (event) => event.preventDefault();
   mentionToggle.onclick = () => mentions.open();
@@ -99,17 +133,63 @@ export function reviewEditor(card, number, signal, submit) {
     if (feedback.textContent === missingMessage && !note.querySelector('.mention-chip.missing'))
       feedback.textContent = '';
   };
-  if (card.images) {
-    select.add(new Option('请选择方案', ''));
-    card.images.forEach(({ label }, i) => select.add(new Option(label, String(i))));
-  } else select.add(new Option('反馈意见', 'commit'));
-  select.add(new Option('退回修改', 'revise'));
-  select.add(new Option('不采纳并关闭', 'dismiss'));
+  const hint = find('.decision-hint');
+  select.setAttribute('aria-describedby', hint.id);
+  function populateChoices() {
+    select.replaceChildren();
+    if (card.images) select.add(new Option('请选择方案', ''));
+    const options = (title) => {
+      const group = document.createElement('optgroup');
+      group.label = title;
+      select.append(group);
+      return group;
+    };
+    const ordinary = card.canFinalize ? options('仅反馈，不固定版本') : select;
+    if (card.images)
+      card.images.forEach(({ label }, i) => ordinary.append(new Option(label, String(i))));
+    else ordinary.append(new Option('反馈意见', 'commit'));
+    if (card.canFinalize) {
+      const final = options('确认定稿并采用');
+      if (card.images)
+        card.images.forEach(({ label }, i) =>
+          final.append(new Option('定稿：' + label, 'final:' + i)),
+        );
+      else final.append(new Option('采用本轮定稿', 'final:round'));
+    }
+    select.add(new Option('退回修改', 'revise'));
+    select.add(new Option('不采纳并关闭', 'dismiss'));
+  }
+  populateChoices();
+  function setFinalizationAllowed(allowed) {
+    if (allowed === card.canFinalize || signal.aborted) return;
+    const previous = select.value;
+    card.canFinalize = allowed;
+    populateChoices();
+    // Never silently turn a pending finalization into an ordinary submission.
+    select.value = previous;
+    if (previous.startsWith('final:')) {
+      select.selectedIndex = -1;
+      feedback.textContent = '采用设置已变更，请重新选择审核结果。';
+    }
+    sync();
+  }
   function sync() {
     send.disabled = busy || !select.value;
-    select.dataset.choice = card.images?.[select.value]?.label || '';
+    const { finalize, label } = reviewChoice(card, select.value);
+    select.dataset.choice = label || '';
+    const description = label ? '「' + label + '」' : '第 ' + number + ' 轮整稿';
+    hint.textContent = finalize
+      ? '提交后固定采用' + description + '，任务状态不变。'
+      : card.taskId && card.canFinalize === false
+        ? '本次仅提交审核意见，不会替换已采用版本。'
+        : '';
+    send.title = finalize ? '确认定稿并采用' + description : '提交审核';
+    send.setAttribute('aria-label', send.title);
   }
-  select.onchange = sync;
+  select.onchange = () => {
+    if (feedback.textContent === '采用设置已变更，请重新选择审核结果。') feedback.textContent = '';
+    sync();
+  };
   sync();
 
   function drawFiles() {
@@ -119,28 +199,26 @@ export function reviewEditor(card, number, signal, submit) {
       const item = document.createElement('li');
       item.title = file.name;
       const label = labels[list.childElementCount].label;
-      const card = document.createElement(thumb ? 'button' : 'div');
-      card.className = 'file-card';
-      if (thumb || video) {
-        const media = document.createElement(thumb ? 'img' : 'video');
-        media.src = thumb || video;
-        if (thumb) {
-          media.alt = '';
-          card.setAttribute('aria-label', '预览 ' + file.name);
-          card.onclick = () =>
-            previewImages([{ src: thumb, name: file.name, origin: () => media }], 0, card);
-        } else {
-          media.muted = true;
-          media.playsInline = true;
-          media.preload = 'metadata';
-        }
+      const local = { url: video, download: video, name: file.name };
+      const card = video
+        ? videoPoster(local, (trigger) => previewVideo(local, trigger, { play: true }))
+        : document.createElement(thumb ? 'button' : 'div');
+      card.classList.add('file-card');
+      if (thumb) {
+        const media = document.createElement('img');
+        media.src = thumb;
+        media.alt = '';
+        card.setAttribute('aria-label', '预览 ' + file.name);
+        card.onclick = () =>
+          previewImages([{ src: thumb, name: file.name, origin: () => media }], 0, card);
         card.append(media);
-      } else {
+      } else if (!video) {
         const ext = document.createElement('strong');
         ext.textContent = file.name.match(/\.([a-z0-9]{1,5})$/i)?.[1].toUpperCase() || '文件';
         card.append(ext);
       }
       const caption = document.createElement('span');
+      caption.className = 'file-caption';
       caption.textContent = label;
       card.append(caption);
       const remove = document.createElement('button');
@@ -237,14 +315,16 @@ export function reviewEditor(card, number, signal, submit) {
     }
     const choice = select.value;
     const dismiss = choice === 'dismiss';
+    const { finalize, label } = reviewChoice(card, choice);
     const payload = {
       action: dismiss ? 'dismiss' : 'commit',
       revision: card.revision,
+      ...(finalize ? { finalize: true } : {}),
       ...(choice === 'revise' && !card.images ? { revisionRequested: true } : {}),
       committedState: card.images
         ? dismiss
           ? {}
-          : { 审核意见: choice === 'revise' ? '退回修改' : select.dataset.choice }
+          : { 审核意见: choice === 'revise' ? '退回修改' : label }
         : draft,
       note: text,
       ...(references.length ? { references } : {}),
@@ -258,6 +338,7 @@ export function reviewEditor(card, number, signal, submit) {
       await submit(submissionBody(payload, [...files.keys()]));
     } catch (error) {
       busy = false;
+      sync();
       editor.inert = false;
       if (frame) frame.inert = false;
       if (queuedDraft) {
@@ -267,5 +348,22 @@ export function reviewEditor(card, number, signal, submit) {
       feedback.textContent = error.message;
     }
   };
-  return { editor, update };
+  function regionHandler(src) {
+    const index = card.assets?.findIndex(
+      (file) => file.width && file.height && new URL(file.url, location.origin).href === src,
+    );
+    if (!(index >= 0)) return;
+    return (region) => {
+      if (!busy && !signal.aborted && editor.isConnected) mentions.addRegion(index, region);
+    };
+  }
+  function videoHandler(file) {
+    const index = card.assets?.indexOf(file);
+    if (!(index >= 0)) return;
+    return (time, region) => {
+      if (!busy && !signal.aborted && editor.isConnected)
+        mentions.addRegion(index, region, time, timeLabel(time));
+    };
+  }
+  return { editor, update, setFinalizationAllowed, regionHandler, videoHandler };
 }

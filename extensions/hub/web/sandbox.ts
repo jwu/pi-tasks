@@ -1,5 +1,6 @@
 import type { Card } from '../protocol.ts';
 import { sandbox } from './styles.ts';
+import { trackFocus } from './focus.ts';
 
 export function literal(value: unknown) {
   return JSON.stringify(value).replaceAll('<', '\\u003c');
@@ -10,6 +11,7 @@ export function srcdoc(card: Card, nonce: string) {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src 'none'; connect-src 'none'; form-action 'none'">
 <style>${sandbox}</style>
 <script>
+(${trackFocus})(document);
 (() => {
   const uid = ${literal(card.uid)}, nonce = ${literal(nonce)};
   const send = (type, data) => parent.postMessage({ type, uid, nonce, ...data }, '*');

@@ -1,6 +1,12 @@
 // Only nodes created here carry an identity. Plain text (even an exact label)
 // and copied markup can never acquire a reference by matching an ordinal.
-export function bindMentions(input, menu, getItems, signal) {
+export function bindMentions(input, menu, getItems, signal, previewRegion) {
+  const regions = new WeakMap();
+  let lastRegion = 0;
+  const displayLabel = (item, mark) =>
+    item.label +
+    (mark?.stamp ? ' ' + mark.stamp : '') +
+    (mark?.region ? ' 区域' + mark.number : '');
   const chips = new WeakMap();
   const options = { signal };
   let composing = false;
@@ -22,7 +28,9 @@ export function bindMentions(input, menu, getItems, signal) {
   function paint(chip, item) {
     chip.classList.toggle('missing', !item);
     chip.title = item ? item.name : '素材已移除，点击重新指定';
-    const label = item?.label ?? chip.textContent;
+    const mark = regions.get(chip);
+    const label = item ? displayLabel(item, mark) : chip.textContent;
+    if (mark && item) chip.title = (mark.time ? '查看视频位置　' : '查看框选区域　') + item.name;
     chip.replaceChildren();
     if (item) thumbnail(chip, item);
     chip.append(label);
@@ -40,10 +48,19 @@ export function bindMentions(input, menu, getItems, signal) {
           missing = true;
           return;
         }
-        const { source, index, label } = item;
+        const { source, index } = item;
+        const mark = regions.get(node);
+        const label = displayLabel(item, mark);
         const start = note.length;
         note += label;
-        references.push({ start, end: note.length, source, index });
+        references.push({
+          start,
+          end: note.length,
+          source,
+          index,
+          ...(mark?.region ? { region: mark.region } : {}),
+          ...(mark?.time ? { time: mark.time } : {}),
+        });
       } else if (node.nodeType === Node.TEXT_NODE) note += node.data;
       else if (node.nodeName === 'BR') {
         // Browsers leave a placeholder break at the end of an empty line.
@@ -134,6 +151,30 @@ export function bindMentions(input, menu, getItems, signal) {
     range.setStartAfter(node);
     range.collapse(true);
     select(range);
+    changed();
+  }
+
+  // The viewer owns focus while drawing. Append on a new line so an old
+  // selection never replaces the reviewer's text when the dialog closes.
+  function addRegion(index, region, time, stamp) {
+    if (signal.aborted) return;
+    const item = getItems().find((entry) => entry.source === 'asset' && entry.index === index);
+    if (!item || item.kind !== (time ? 'video' : 'image')) return;
+    close();
+    const chip = document.createElement('span');
+    chip.className = 'mention-chip region-chip';
+    chip.contentEditable = 'false';
+    chips.set(chip, item.id);
+    regions.set(chip, { region, number: region ? ++lastRegion : undefined, time, stamp });
+    paint(chip, item);
+    if (input.lastChild?.nodeName === 'BR') input.lastChild.remove();
+    if (input.textContent && !input.textContent.endsWith('\n')) input.append('\n');
+    input.append(chip);
+    const range = document.createRange();
+    range.selectNodeContents(input);
+    range.collapse(false);
+    select(range);
+    input.scrollTop = input.scrollHeight;
     changed();
   }
 
@@ -298,6 +339,14 @@ export function bindMentions(input, menu, getItems, signal) {
   input.addEventListener(
     'click',
     (event) => {
+      const chip = event.target.closest('.region-chip');
+      if (regions.has(chip)) {
+        close();
+        const item = getItems().find((entry) => entry.id === chips.get(chip));
+        if (item)
+          previewRegion?.(item.index, regions.get(chip).region, chip, regions.get(chip).time);
+        return;
+      }
       const repair = event.target.closest('.mention-chip.missing');
       if (repair && chips.has(repair)) {
         input.focus();
@@ -317,5 +366,5 @@ export function bindMentions(input, menu, getItems, signal) {
     options,
   );
   signal.addEventListener('abort', close, { once: true });
-  return { read, setText, refresh, open };
+  return { read, setText, refresh, open, addRegion };
 }

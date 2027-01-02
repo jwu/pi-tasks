@@ -7,7 +7,7 @@
 .image-compare button:disabled { cursor:default; opacity:1 }
 .image-compare .compare-hint { color:var(--muted); font-size:12px; text-align:center }
 .image-compare .compare-stage { display:grid; position:relative; background:#171717; border-radius:8px; overflow:hidden; user-select:none; direction:ltr }
-.image-compare .compare-stage:has(input:focus-visible) .compare-divider::after { background:var(--accent); color:white }
+:root:not([data-quiet-focus]) .image-compare .compare-stage:has(input:focus-visible) .compare-divider::after { background:var(--accent); color:white }
 .image-compare .compare-stage > div:not(.compare-divider) { position:relative; grid-area:1/1; min-width:0; display:grid; place-items:center; background:#171717 }
 .image-compare .compare-stage img { display:block; width:100%; max-height:58vh; object-fit:contain }
 .image-compare .compare-stage span { position:absolute; top:10px; left:10px; max-width:calc(100% - 20px); overflow-wrap:anywhere; background:#111c; color:white; padding:3px 8px; border-radius:5px; font-size:12px }

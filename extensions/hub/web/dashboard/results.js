@@ -1,4 +1,4 @@
-import { assetUrl, el, link, renderAsset, request, reviewPath } from './reviews.js';
+import { assetUrl, el, finalFile, link, renderAsset, request, reviewPath } from './reviews.js';
 import { imageCompare } from './compare.js';
 import { previewImages } from './preview.js';
 
@@ -15,7 +15,13 @@ const stamp = (value) =>
   });
 const versionName = (record, version) =>
   'v' + (record.versions.length - record.versions.indexOf(version));
-const images = (v) => (v.assets || []).filter((a) => a.width && assetUrl(a.url));
+export function orderedAssets(version) {
+  const assets = version.assets || [];
+  const index = version.finalAssetIndex;
+  if (!version.finalized || !assets[index]) return assets;
+  return [assets[index], ...assets.filter((_, i) => i !== index)];
+}
+const images = (v) => orderedAssets(v).filter((a) => a.width && assetUrl(a.url));
 const asImage = (asset, label) => ({
   name: asset.name,
   label,
@@ -93,6 +99,14 @@ function select(label, items, value, change) {
 }
 function filesOf(version) {
   const list = el('ul', '', 'assets');
+  if (version.finalized && version.assets?.[version.finalAssetIndex]) {
+    const others = el('details', '', 'round-originals');
+    const remaining = orderedAssets(version).slice(1);
+    if (!remaining.length) return list;
+    list.append(...remaining.map(renderAsset));
+    others.append(el('summary', '查看其他送审文件（' + remaining.length + '）'), list);
+    return others;
+  }
   list.append(...(version.assets || []).map(renderAsset));
   return list;
 }
@@ -105,6 +119,8 @@ function summary(record, version) {
       'version-source',
     ),
   );
+  const final = finalFile(version, version.assets);
+  if (final) box.append(final);
   const paragraph = el('p', '正在读取说明…');
   box.prepend(paragraph);
   request(
@@ -116,7 +132,7 @@ function summary(record, version) {
     .then((card) => {
       paragraph.textContent = card.summaryMarkdown || '';
       if (card.answer?.note) box.append(el('p', '审核备注 · ' + card.answer.note));
-      if (card.answer?.committedState?.['审核意见'])
+      if (version.finalAssetIndex === undefined && card.answer?.committedState?.['审核意见'])
         box.append(el('p', '审核意见 · ' + card.answer.committedState['审核意见']));
     })
     .catch(() => {
@@ -230,6 +246,7 @@ export function mountVersions(root, record, task, caption, refresh) {
       const badges = [
         label,
         version === versions[0] ? '最新' : '',
+        version.finalized ? '定稿' : '',
         version.revision === record.adoptedRevision ? '✓ 已采用' : '',
       ].filter(Boolean);
       entry.append(

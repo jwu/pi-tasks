@@ -11,6 +11,9 @@ export const REQUIRED_CAPABILITIES = [
   'review-rounds',
   'review-feedback',
   'review-references',
+  'review-regions',
+  'review-video',
+  'review-finalize',
 ] as const;
 export type DaemonCapability = (typeof REQUIRED_CAPABILITIES)[number];
 
@@ -153,6 +156,9 @@ export interface ReviewReference {
   end: number;
   source: 'asset' | 'attachment';
   index: number;
+  // Fractions of the original image from its top left after applying display orientation.
+  region?: { x: number; y: number; width: number; height: number };
+  time?: { startMs: number; endMs?: number };
 }
 
 export interface Commit<T = Pick<Asset, 'name' | 'bytes' | 'mime'> & { path: string }> extends Pick<
@@ -161,7 +167,11 @@ export interface Commit<T = Pick<Asset, 'name' | 'bytes' | 'mime'> & { path: str
 > {
   attachments?: T[];
   references?: ReviewReference[];
+  revision?: string;
+  finalized?: true;
+  finalAssetIndex?: number;
   // Only populated for the authenticated session stream.
+  finalAsset?: T;
   referenceFiles?: (T & Pick<ReviewReference, 'source' | 'index'> & { label: string })[];
   taskId?: number;
   revisionRequested?: boolean;

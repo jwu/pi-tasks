@@ -12,12 +12,14 @@ import {
 } from './navigation.ts';
 import { hostScript, srcdoc } from './sandbox.ts';
 import { host } from './styles.ts';
+import { trackFocus } from './focus.ts';
 
 function page(title: string, content: string, script = '') {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(title)} · Pi Tasks</title>
 <style>${host}</style></head><body><header class="masthead"><a href="/">Inbox</a><a href="/tasks">Tasks ↗</a><span id="live" role="status">Connecting…</span></header>
-<p id="notice" role="alert"></p>${content}<script>${liveScript}
+<p id="notice" role="alert"></p>${content}<script>(${trackFocus})(document);
+${liveScript}
 ${script}</script></body></html>`;
 }
 

@@ -6,6 +6,7 @@ const assets = new Map([
   ['/tasks', ['text/html', './dashboard/index.html']],
   ['/tasks/compare.css', ['text/css', './dashboard/compare.css']],
   ['/tasks/style.css', ['text/css', './dashboard/style.css']],
+  ['/tasks/frames.js', ['text/javascript', '../assets/frames.js']],
   ['/tasks/dashboard.js', ['text/javascript', '../assets/dashboard.js']],
 ]);
 const cache = new Map<string, Buffer>();
@@ -22,7 +23,7 @@ export function serveDashboard(path: string, res: ServerResponse) {
       'Cache-Control': 'no-cache',
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy':
-        "default-src 'none'; frame-src 'self'; img-src 'self' data: blob:; media-src blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        "default-src 'none'; frame-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
     })
     .end(content);
   return true;

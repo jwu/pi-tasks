@@ -153,7 +153,7 @@ function briefRow({ card, order }: BriefSnapshot) {
     closed: card.status === 'closed',
   };
 }
-type ResultRow = ReturnType<typeof briefRow>;
+type ResultRow = ReturnType<typeof briefRow> & Pick<Commit, 'finalized' | 'finalAssetIndex'>;
 
 function isOpen(card: Card) {
   return card.status === 'unread' || card.status === 'pending';
@@ -271,7 +271,12 @@ export function openStore(home: string) {
     order = Math.max(order, row.order);
   }
   for (const row of briefs.rows.values()) indexBrief(row);
-  const adoptions = collection(home, 'adoptions', (value: { revision: string | null }) => value);
+  const adoptions = collection(
+    home,
+    'adoptions',
+    (value: { revision: string | null; order?: number }) => value,
+  );
+  for (const row of adoptions.rows.values()) order = Math.max(order, row.order ?? 0);
   const pending = new Map<string, Receipt>();
   const versions = new Map<string, Map<string, ReceiptRow>>();
   let sorted: Card[] | undefined;
@@ -398,11 +403,43 @@ export function openStore(home: string) {
     return groups;
   }
 
+  // A final receipt is itself an adoption. Manual choices (including follow-latest)
+  // supersede all receipts through the publication order observed at the time.
+  function selectedRevision(uid: string, taskId: number, rows: ResultRow[]) {
+    const manual = adoptions.rows.get(`${uid}-${taskId}`);
+    let selected = manual?.revision;
+    let through = manual?.order ?? 0;
+    for (const row of rows) {
+      if (row.finalized && row.order > through) {
+        selected = row.revision;
+        through = row.order;
+      }
+    }
+    return rows.find((row) => row.revision === selected)?.revision ?? null;
+  }
+
+  function canFinalize(card: Card): boolean {
+    const current = cards.get(card.uid);
+    if (
+      current?.revision !== card.revision ||
+      current.kind !== 'decision' ||
+      current.status !== 'pending' ||
+      current.archived ||
+      current.taskScope !== boardStore.scopeOf(current.sessionId)
+    )
+      return false;
+    const taskId = linkedTask(current);
+    if (!taskId) return false;
+    return !selectedRevision(current.uid, taskId, resultGroups(current).get(taskId) ?? []);
+  }
+
   function result(card: Card, taskId: number, rows: ResultRow[]) {
     const { uid, sessionId } = card;
     const versions = rows
       .sort((a, b) => b.order - a.order)
-      .map(({ revision, title, updatedAt, kind, assets }) => ({
+      .map(({ revision, title, updatedAt, kind, assets, finalized, finalAssetIndex }) => ({
+        finalized,
+        finalAssetIndex,
         revision,
         title,
         updatedAt,
@@ -410,7 +447,7 @@ export function openStore(home: string) {
         historical: revision !== card.revision,
         assets: publicFiles({ uid, revision, assets }).assets ?? [],
       }));
-    const selected = adoptions.rows.get(`${uid}-${taskId}`)?.revision;
+    const selected = selectedRevision(uid, taskId, rows);
     const adopted = versions.find((v) => v.revision === selected);
     const { revision, title, updatedAt, kind, historical } = adopted ?? versions[0];
     return {
@@ -458,7 +495,7 @@ export function openStore(home: string) {
       (revision !== null && !rows.some((row) => row.revision === revision))
     )
       throw new Conflict('Result changed. Reload to review it.');
-    adoptions.write(`${uid}-${taskId}`, { revision });
+    adoptions.write(`${uid}-${taskId}`, { revision, order: ++order });
     return result(card, taskId, rows);
   }
 
@@ -587,6 +624,7 @@ export function openStore(home: string) {
     revisionRequested = false,
     attachments?: Asset[],
     references?: Commit['references'],
+    finalize = false,
   ) {
     const current = cards.get(card.uid);
     if (
@@ -596,8 +634,27 @@ export function openStore(home: string) {
       !['pending', 'unread', 'read'].includes(current.status)
     )
       throw new Conflict('Card already resolved');
-    const { uid, cardId, sessionId, title, kind, revision } = card;
+    const { uid, cardId, sessionId, title, kind, revision } = current;
+    const publication = readCard(uid);
+    let finalAssetIndex: number | undefined;
+    if (finalize) {
+      if (action !== 'commit' || requestsRevision(action, committedState, revisionRequested))
+        throw new Conflict('退回或关闭审核时不能定稿。');
+      if (!canFinalize(current))
+        throw new Conflict(
+          '任务关联已失效或成果已有采用版本。请刷新页面，或在成果中恢复跟随最新版本。',
+        );
+      if (publication.images) {
+        const image = publication.images.find(({ label }) => label === committedState['审核意见']);
+        const index = /^asset:(\d+)$/.exec(image?.src ?? '')?.[1];
+        if (index === undefined || !publication.assets?.[Number(index)])
+          throw new Conflict('请选择有效的定稿图片。');
+        finalAssetIndex = Number(index);
+      }
+    }
     const snapshot: Receipt = {
+      ...(finalize ? { finalized: true } : {}),
+      ...(finalAssetIndex !== undefined ? { finalAssetIndex } : {}),
       uid,
       cardId,
       sessionId,
@@ -615,7 +672,7 @@ export function openStore(home: string) {
       order: ++order,
       committedAt: new Date().toISOString(),
       deliveryStatus: 'pending_delivery',
-      publication: readCard(uid),
+      publication,
     };
     receipts.write(snapshot.commitId, snapshot);
     pending.set(snapshot.commitId, snapshot);
@@ -727,6 +784,9 @@ export function openStore(home: string) {
   }
   return {
     ...boardStore,
+    finalized(uid: string, revision: string) {
+      return versions.get(uid)?.get(revision)?.finalized;
+    },
     revisionRequested(uid: string, revision: string) {
       return versions.get(uid)?.get(revision)?.revisionRequested || undefined;
     },
@@ -758,6 +818,7 @@ export function openStore(home: string) {
     summary,
     publish,
     markRead,
+    canFinalize,
     commit,
     ack,
     tasks,
@@ -786,6 +847,10 @@ export function payload<T>(snapshot: Receipt, attachments?: T[]): Commit<T> {
     uid,
     cardId,
     ...(attachments?.length ? { attachments } : {}),
+    ...(snapshot.finalized ? { finalized: true } : {}),
+    ...(snapshot.finalAssetIndex !== undefined
+      ? { finalAssetIndex: snapshot.finalAssetIndex }
+      : {}),
     ...(snapshot.references?.length ? { references: snapshot.references } : {}),
     taskId: snapshot.publication && linkedTask(snapshot.publication),
     revisionRequested:

@@ -1,6 +1,6 @@
 {
   "name": "@johnnywu/pi-tasks",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "A Pi task board with optional Web reviews, file deliverables and Herdr Core subagent assignments.",
   "type": "module",
   "keywords": ["pi-package", "pi", "herdr", "extension", "task"],
@@ -14,7 +14,7 @@
     "node": ">=22.19.0"
   },
   "scripts": {
-    "build:web": "bun build extensions/hub/web/dashboard/main.js --target=browser --minify --outfile=extensions/hub/assets/dashboard.js",
+    "build:web": "bun build extensions/hub/web/dashboard/main.js --target=browser --minify --outfile=extensions/hub/assets/dashboard.js && bun build extensions/hub/web/dashboard/frames.js --target=browser --minify --outfile=extensions/hub/assets/frames.js",
     "prepack": "bun run build:web",
     "test": "vitest run",
     "test:locales": "LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 bun run test && LANG=zh_CN.UTF-8 LC_ALL=zh_CN.UTF-8 bun run test",
@@ -50,6 +50,7 @@
     "@types/node": "^24.3.0",
     "@ui-sdk/core": "0.1.0-beta.26",
     "@ui-sdk/web": "0.1.0-beta.26",
+    "mediabunny": "1.66.8",
     "prettier": "^3.8.3",
     "typebox": "^1.3.27",
     "typescript": "^6.0.3",

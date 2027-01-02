@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0
+
+- Scrub a filmstrip, adjust both ends of a selection independently and preview the selected interval before commenting.
+- Show the first playable video in the review column below the summary, keeping the original attachment order and video thumbnails.
+- Preview MP4 and WebM attachments, adjust playback speed and step through frames. Add timestamps, intervals and paused-frame regions to review notes and reopen them against the original revision.
+- Mark rectangular regions on current review images and attach each to a specific point in the note. Reopen a marker to see its original image and highlighted area. The originating session receives the revision and normalized coordinates.
+- Keep focus on the restored control after Escape without leaving a focus ring. Tab and arrow navigation restore keyboard cues.
+- Confirm a final image or a whole review and pin it as the task result in one submission. Download the selected original from the saved review or results. Further reviews preserve the pin until you change it explicitly.
+
 ## 0.6.0
 
 - Use @ to reference images, videos and files in a review. The original session receives the referenced files’ names and local paths. Saved references open the files from that round.

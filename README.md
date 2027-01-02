@@ -38,11 +38,23 @@ For another round of the same review, reuse the session, task list, `task_id` an
 
 Choose **与上一轮对比** on the latest review to compare it with the previous response, including a draft returned for revision. Use the round selector to choose an older draft. When both rounds contain images, choose a file on each side and use the slider, side-by-side view or single-image view. The image selectors only change the comparison. **退出对比** restores the timeline with your note and review choice intact.
 
-Single reviews, timelines and comparisons share one editor pinned to the bottom of the window. The header and session sidebar stay in place. The review scrolls across the remaining workspace, with the scrollbar at the right edge of the window. Long notes scroll inside the editor. Enter a note, choose an outcome and click **提交审核**. **退回修改** asks the original session for another draft. **不采纳并关闭** ends the review without requesting one. Submitting a decision does not pin a version or complete the task.
+Single reviews, timelines and comparisons share one editor pinned to the bottom of the window. The header and session sidebar stay in place. The review scrolls across the remaining workspace, with the scrollbar at the right edge of the window. Long notes scroll inside the editor. Enter a note, choose an outcome and click **提交审核**. **退回修改** asks the original session for another draft. **不采纳并关闭** ends the review without requesting one. Ordinary feedback leaves the adoption setting unchanged. No decision completes the task automatically.
+
+To pin a task-linked review, choose an option under **确认定稿并采用** and check the confirmation line before sending. Pick **定稿：** followed by an image label for a native comparison, or **采用本轮定稿** for a whole custom review. The original session receives the decision and, for a selected image, its read-only local path. Use **下载定稿原图** in the response or results to retrieve that exact image. The other files remain available in the original review.
+
+Later submissions cannot silently replace a pinned version. Use **查看已采用版本** to open the result, then choose **恢复跟随最新** and reopen the pending review to finalize a new draft. You can also adopt a different eligible version from results. The original decision remains in the timeline.
 
 Paste a screenshot into the editor, drop files onto it or use **+**. Review the selection and remove unwanted files before submitting. Up to eight nonempty files totaling 20 MiB can accompany a response. JPEG, PNG and WebP previews are supported. Files upload on submission and remain with the response in that round, separate from deliverables. Attachments can be downloaded by anyone with access to the dashboard. The original session receives local paths to shared originals. Copy them before editing.
 
 Type `@` or click **@** to search this round’s files and your pending uploads. Pick an item with a click or use the arrow keys and Enter. Images, videos and other files have separate labels such as 图一, 视频一 and 文件一. Only selections create references. Removing a referenced upload marks its mentions for replacement or deletion. Each response supports up to 128 mentions. The original session receives the file names and local paths. Reopening the review resolves each mention against the saved round.
+
+For precise image feedback, open **预览** on a JPEG, PNG or WebP in the pending round. Choose **框选反馈**, drag a rectangle and click **添加到意见**. Type the instruction after the new marker. Repeat for more areas, or click a marker to inspect it. Esc cancels the selection. In a comparison only the current image accepts new regions. Submitted markers reopen the saved original with that area highlighted. The originating session receives the revision, file path and coordinates relative to the displayed original, regardless of viewer rotation or zoom.
+
+Include a video in the same decision as your HTML, images and other attachments. The first playable MP4 or WebM appears below the review summary, aligned with the image comparison column at its original aspect ratio, even when images come first. Its thumbnail stays in the original attachment row. You can mark several moments without closing the player. Native two-image comparisons keep their comparison view.
+
+Click the thumbnail beside an MP4 or WebM filename or choose **播放视频**. The duration appears alongside the file size. Click a video thumbnail in the editor to check it before submission. Use the scrubber, playback speed and frame buttons (or ← / → outside the scrubber). In a pending review choose **标记此刻** to mark a moment, **选择片段** to select a clip or **框选画面** to mark a region. Hover over any icon for its name. Drag the white playhead along the filmstrip to scrub. For a range, drag the yellow handles to set the start and end. Arrow keys adjust a focused handle by one millisecond, or one second with Shift. **预览片段** plays the selection without changing its boundaries. The original file stays intact. For a rectangle, drag on the paused frame. Click the comment bubble with a plus (**添加到意见**), then write the instruction beside its timestamp. Reopen a marker to jump to the saved position or play the selected interval. The original session gets the revision, file path, times in milliseconds and any frame rectangle. Browser codec support varies. Older files stored as generic downloads and unsupported encodings can still be downloaded.
+
+Frame stepping loads a local bundle of [Mediabunny 1.66.8](https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.8.tgz) (source included in the linked package, copyright Vanilagy and contributors, [MPL 2.0](https://mozilla.org/MPL/2.0/)). Playback itself uses the browser’s video element.
 
 For custom HTML, present the material read-only by default. Use `ui.setDraft` for structured choices only when needed. In the dashboard, `ui.commit` now prepares a draft for manual submission in the editor. It cannot bypass the final review step. Switching comparisons retains the draft, while reloading the page discards unsent changes.
 
@@ -133,6 +145,6 @@ bun run lint
 bun run test:locales
 ```
 
-`test:locales` runs the full suite in English and Simplified Chinese.
+`test:locales` runs the suite in English and Simplified Chinese. On macOS the browser test for inline mentions is opt-in to avoid system Keychain prompts. Set `CHROME_BIN` to a test Chromium executable to include it. It uses a temporary profile and a mock keychain.
 
 [Task tool reference](./docs/tool-schema.md) · [Panel and `/tasks`](./docs/overlay.md) · [License](./LICENSE)

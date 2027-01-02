@@ -13,6 +13,35 @@ const icons = {
   grid: 'M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18',
 };
 
+const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+
+// The bounding box already includes pan and zoom. Undo the viewer's quarter turns.
+export function imagePoint(rect, angle, clientX, clientY) {
+  const x = (clientX - rect.left) / rect.width;
+  const y = (clientY - rect.top) / rect.height;
+  switch (((angle % 360) + 360) % 360) {
+    case 90:
+      return { x: y, y: 1 - x };
+    case 180:
+      return { x: 1 - x, y: 1 - y };
+    case 270:
+      return { x: 1 - y, y: x };
+    default:
+      return { x, y };
+  }
+}
+
+export function regionBetween(start, end) {
+  if (![start.x, start.y, end.x, end.y].every(Number.isFinite)) return null;
+  if (start.x < 0 || start.x > 1 || start.y < 0 || start.y > 1) return null;
+  const x = clamp(end.x, 0, 1);
+  const y = clamp(end.y, 0, 1);
+  const width = Math.abs(start.x - x);
+  const height = Math.abs(start.y - y);
+  if (!width || !height) return null;
+  return { x: Math.min(start.x, x), y: Math.min(start.y, y), width, height };
+}
+
 function control(parent, title, icon, action) {
   const button = document.createElement(icon === 'download' ? 'a' : 'button');
   button.title = title;
@@ -39,7 +68,8 @@ export function previewImages(items, initial, trigger) {
   // Static markup only. Asset names and labels are always assigned as text.
   dialog.innerHTML = `<div class="viewer-stage"><div class="viewer-photo"></div></div>
     <div class="viewer-name" aria-live="polite"></div><div class="viewer-status" role="status"></div>
-    <div class="viewer-tools" role="group" aria-label="预览工具"></div>`;
+    <div class="viewer-tools" role="group" aria-label="预览工具"></div>
+    <div class="viewer-region-tools" role="group" aria-label="区域反馈" hidden></div>`;
   const stage = dialog.querySelector('.viewer-stage');
   const photo = dialog.querySelector('.viewer-photo');
   const title = dialog.querySelector('.viewer-name');
@@ -83,7 +113,52 @@ export function previewImages(items, initial, trigger) {
   control(bar, '重置视图', 'reset', reset);
   const sizes = [1, 2, 4, 8].map((n) => control(bar, `缩放到 ${n} 倍`, `${n}×`, () => zoom(n)));
   const download = control(bar, '下载原图', 'download');
-  const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+  const regionTools = dialog.querySelector('.viewer-region-tools');
+  const box = document.createElement('div');
+  box.className = 'viewer-region';
+  let displayed,
+    selecting = false,
+    drawing = null,
+    draft = null,
+    afterClose;
+  const toggle = control(regionTools, '框选反馈', '框选反馈', () => {
+    if (busy || closing) return;
+    photo.getAnimations().forEach((animation) => animation.cancel());
+    setSelecting(!selecting);
+  });
+  toggle.className = 'viewer-region-toggle';
+  const add = control(regionTools, '添加到意见', '添加到意见', () => {
+    if (busy || closing || !selecting || drawing || !draft || shown !== index) return;
+    const callback = displayed.onRegion;
+    const region = draft;
+    afterClose = () => callback(region);
+    dismiss();
+  });
+  add.className = 'viewer-region-add';
+  function renderRegion(region = selecting ? draft : displayed?.region) {
+    add.disabled = !draft || !!drawing;
+    box.hidden = !region;
+    if (!region) return;
+    box.style.left = `${region.x * 100}%`;
+    box.style.top = `${region.y * 100}%`;
+    box.style.width = `${region.width * 100}%`;
+    box.style.height = `${region.height * 100}%`;
+  }
+  function setSelecting(active) {
+    pointers.clear();
+    drawing = draft = null;
+    selecting = active;
+    dialog.classList.toggle('selecting', active);
+    toggle.title = toggle.textContent = active ? '取消' : '框选反馈';
+    toggle.setAttribute('aria-label', toggle.title);
+    add.hidden = !active;
+    renderRegion();
+  }
+  function interruptDrawing() {
+    if (!drawing) return;
+    drawing = null;
+    renderRegion();
+  }
   const marginY = () => (stage.clientWidth <= 560 ? 108 : 85);
   const fit = () =>
     Math.min(
@@ -93,6 +168,8 @@ export function previewImages(items, initial, trigger) {
     );
   function paint() {
     if (!width) return;
+    interruptDrawing();
+    box.style.setProperty('--viewer-scale', scale);
     const rotated = angle % 180 !== 0;
     const dx = Math.max(
       0,
@@ -152,6 +229,8 @@ export function previewImages(items, initial, trigger) {
     index = i;
     const seq = ++version;
     busy = true;
+    setSelecting(false);
+    regionTools.hidden = true;
     bar.inert = true;
     status.textContent = '';
     clearTimeout(timer);
@@ -185,7 +264,10 @@ export function previewImages(items, initial, trigger) {
     photo.hidden = bar.hidden = false;
     photo.style.width = width + 'px';
     photo.style.height = height + 'px';
-    photo.replaceChildren(image);
+    photo.replaceChildren(image, box);
+    displayed = { onRegion: item.onRegion, region: item.region };
+    renderRegion();
+    regionTools.hidden = typeof displayed.onRegion !== 'function';
     download.href = item.download || item.src;
     download.download = item.name || 'image';
     title.textContent = `${items.length > 1 ? `${i + 1} / ${items.length}   ·   ` : ''}${item.label || item.name}   ·   ${width} × ${height}`;
@@ -199,6 +281,7 @@ export function previewImages(items, initial, trigger) {
   function dismiss() {
     if (closing) return;
     closing = true;
+    pointers.clear();
     version++;
     clearTimeout(timer);
     const motion = photo.hidden ? null : animate(shown, true);
@@ -207,7 +290,10 @@ export function previewImages(items, initial, trigger) {
   }
   dialog.oncancel = (e) => {
     e.preventDefault();
-    dismiss();
+    if (selecting) {
+      setSelecting(false);
+      toggle.focus({ preventScroll: true });
+    } else dismiss();
   };
   dialog.onkeydown = (e) => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -241,14 +327,30 @@ export function previewImages(items, initial, trigger) {
   stage.onpointerdown = (e) => {
     if (e.button !== 0 || closing) return;
     if (!pointers.size) {
-      backdrop = e.target === stage;
+      backdrop = !selecting && e.target === stage;
       dragged = false;
-    } else dragged = true;
+      if (selecting && e.target === photo) {
+        const rect = photo.getBoundingClientRect();
+        drawing = { rect, start: imagePoint(rect, angle, e.clientX, e.clientY) };
+        renderRegion(null);
+      }
+    } else {
+      dragged = true;
+      interruptDrawing();
+    }
     stage.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, e);
   };
+  function dragRegion(e) {
+    return regionBetween(drawing.start, imagePoint(drawing.rect, angle, e.clientX, e.clientY));
+  }
   stage.onpointermove = (e) => {
     if (!pointers.has(e.pointerId)) return;
+    if (drawing) {
+      pointers.set(e.pointerId, e);
+      renderRegion(dragRegion(e));
+      return;
+    }
     const old = gesture();
     pointers.set(e.pointerId, e);
     const now = gesture();
@@ -262,9 +364,16 @@ export function previewImages(items, initial, trigger) {
     paint();
   };
   stage.onpointerup = (e) => {
-    if (pointers.delete(e.pointerId) && !pointers.size && backdrop && !dragged) dismiss();
+    if (!pointers.delete(e.pointerId)) return;
+    if (drawing) {
+      draft = dragRegion(e) ?? draft;
+      drawing = null;
+      renderRegion();
+    } else if (!pointers.size && backdrop && !dragged) dismiss();
   };
-  stage.onpointercancel = stage.onlostpointercapture = (e) => pointers.delete(e.pointerId);
+  stage.onpointercancel = stage.onlostpointercapture = (e) => {
+    if (pointers.delete(e.pointerId)) interruptDrawing();
+  };
   const resize = () => {
     if (!busy && !closing) {
       photo.getAnimations().forEach((animation) => animation.cancel());
@@ -278,6 +387,7 @@ export function previewImages(items, initial, trigger) {
     window.removeEventListener('resize', resize);
     dialog.remove();
     if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    afterClose?.();
   };
   document.body.append(dialog);
   dialog.showModal();
