@@ -10,6 +10,7 @@ import {
 } from '@juicesharp/rpiv-config';
 
 interface TaskConfig {
+  web?: boolean;
   guidance?: GuidanceFields;
   maxWidgetLines?: number;
   /**

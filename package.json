@@ -1,7 +1,7 @@
 {
   "name": "@johnnywu/pi-tasks",
-  "version": "0.3.6",
-  "description": "A task board for Pi with optional Herdr Core subagent assignments.",
+  "version": "0.4.0",
+  "description": "A Pi task board with optional Web reviews, file deliverables and Herdr Core subagent assignments.",
   "type": "module",
   "keywords": ["pi-package", "pi", "herdr", "extension", "task"],
   "license": "MIT",
@@ -14,6 +14,8 @@
     "node": ">=22.19.0"
   },
   "scripts": {
+    "build:web": "bun build extensions/hub/web/dashboard/main.js --target=browser --minify --outfile=extensions/hub/assets/dashboard.js",
+    "prepack": "bun run build:web",
     "test": "vitest run",
     "test:locales": "LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 bun run test && LANG=zh_CN.UTF-8 LC_ALL=zh_CN.UTF-8 bun run test",
     "typecheck": "bun tsc --noEmit",
@@ -37,7 +39,8 @@
     }
   },
   "dependencies": {
-    "@juicesharp/rpiv-config": "2.16.0"
+    "@juicesharp/rpiv-config": "2.16.0",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@earendil-works/pi-ai": "1.8.0",
@@ -45,6 +48,8 @@
     "@earendil-works/pi-tui": "1.8.0",
     "@juicesharp/rpiv-i18n": "2.16.0",
     "@types/node": "^24.3.0",
+    "@ui-sdk/core": "0.1.0-beta.26",
+    "@ui-sdk/web": "0.1.0-beta.26",
     "prettier": "^3.8.3",
     "typebox": "^1.3.27",
     "typescript": "^6.0.3",

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>任务工作台 · Pi Tasks</title>
+  <link rel="stylesheet" href="/tasks/style.css">
+  <link rel="stylesheet" href="/tasks/compare.css">
+  <script type="module" src="/tasks/dashboard.js"></script>
+</head>
+<body>
+  <header><strong><svg viewBox="0 0 24 24" width="25" aria-hidden="true"><rect width="24" height="24" rx="6"/><path stroke="white" fill="none" stroke-width="2" d="M5 8h14M9 8l-1 9m7-9v7q0 2 3 2"/></svg>Pi Tasks</strong>
+    <span id="live" role="status">连接中</span><a data-route href="/tasks?view=reviews">全部待审 <span id="unread"></span></a></header>
+  <div class="layout">
+    <aside><h2>会话</h2><nav id="sessions" aria-label="会话"></nav></aside>
+    <main>
+      <div id="error" role="alert" hidden>无法同步最新数据。<button id="retry">重试</button></div>
+      <div id="changed" role="alert" hidden>审核已更新，请重新载入最新版本。<button id="reload">重新载入</button></div>
+      <section id="detail" hidden></section><div id="board">
+      <h1 id="title">全部会话</h1>
+      <div class="overview"><span id="progress">正在读取任务…</span><progress id="bar" aria-label="任务完成比例"></progress></div>
+      <ui-tabs default-value="tasks">
+        <ui-tabs-list aria-label="工作区">
+          <ui-tabs-tab value="tasks"><button>任务 <span id="total"></span></button></ui-tabs-tab>
+          <ui-tabs-tab value="reviews"><button>审核与简报 <span id="count"></span></button></ui-tabs-tab>
+          <ui-tabs-tab value="assets"><button>资源</button></ui-tabs-tab>
+          <ui-tabs-tab value="history"><button>历史</button></ui-tabs-tab>
+          <ui-tabs-tab value="archive"><button>归档</button></ui-tabs-tab>
+        </ui-tabs-list>
+        <ui-tabs-panel value="tasks" keep-mounted>
+          <div class="filters"><input type="search" id="search" placeholder="搜索任务或执行人" aria-label="搜索任务或执行人">
+            <select id="filter" aria-label="按状态筛选"><option value="all">全部状态</option><option value="need_you">待你处理</option><option value="working">进行中</option><option value="pending">未开始</option><option value="done">已完成</option></select></div>
+          <div id="tasks"></div>
+        </ui-tabs-panel>
+        <ui-tabs-panel value="reviews" keep-mounted><div id="reviews"></div></ui-tabs-panel>
+        <ui-tabs-panel value="assets" keep-mounted>
+          <div class="filters"><input type="search" id="file-search" aria-label="搜索资源" placeholder="搜索文件名、标签或审核标题">
+            <select id="file-type" aria-label="按资源类型筛选"><option value="all">全部类型</option><option value="images">图片</option><option value="files">其他文件</option></select></div>
+          <div id="library"></div>
+        </ui-tabs-panel>
+        <ui-tabs-panel value="history" keep-mounted><div id="history"></div></ui-tabs-panel>
+        <ui-tabs-panel value="archive" keep-mounted><div id="archive"></div></ui-tabs-panel>
+      </ui-tabs></div>
+    </main>
+  </div>
+</body>
+</html>

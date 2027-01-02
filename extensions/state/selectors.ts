@@ -94,13 +94,13 @@ export function selectTaskSubjectById(state: TaskState, id: number): string | un
   return state.tasks.find((t) => t.id === id)?.subject;
 }
 
-function overlayPriority(task: Task): number {
-  if (task.status === 'need_you') return 0;
+function overlayPriority(task: Task, reviews?: ReadonlyMap<number, string>): number {
+  if (task.status === 'need_you' || reviews?.has(task.id)) return 0;
   return task.status === 'done' ? 2 : 1;
 }
 
 /**
- * Show newest tasks first. When the body overflows, reserve a summary row
+ * Put completed tasks last, newest first within each group. On overflow reserve a summary row
  * and keep user requests first, then other unfinished tasks, then done tasks.
  */
 export interface OverlayLayout {
@@ -108,15 +108,21 @@ export interface OverlayLayout {
   hiddenCompleted: number;
   truncatedTail: number;
 }
-export function selectOverlayLayout(state: TaskState, budget: number): OverlayLayout {
-  const all = selectVisibleTasks(state).toSorted(newestFirst);
+export function selectOverlayLayout(
+  state: TaskState,
+  budget: number,
+  reviews?: ReadonlyMap<number, string>,
+): OverlayLayout {
+  const complete = (task: Task) => Number(task.status === 'done' && !reviews?.has(task.id));
+  const order = (a: Task, b: Task) => complete(a) - complete(b) || newestFirst(a, b);
+  const all = selectVisibleTasks(state).toSorted(order);
   if (all.length <= budget) {
     return { visible: all, hiddenCompleted: 0, truncatedTail: 0 };
   }
   const visible = all
-    .toSorted((a, b) => overlayPriority(a) - overlayPriority(b))
+    .toSorted((a, b) => overlayPriority(a, reviews) - overlayPriority(b, reviews))
     .slice(0, Math.max(0, budget - 1))
-    .sort(newestFirst);
+    .sort(order);
   const hiddenCompleted =
     all.filter((t) => t.status === 'done').length -
     visible.filter((t) => t.status === 'done').length;

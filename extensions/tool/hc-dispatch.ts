@@ -1,4 +1,8 @@
-import type { ExtensionAPI, ToolResultEvent } from '@earendil-works/pi-coding-agent';
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+  ToolResultEvent,
+} from '@earendil-works/pi-coding-agent';
 import type { TaskState } from '../state/state.ts';
 import { commitState, getState, sid } from '../state/store.ts';
 import { sanitizeTerminalText } from './sanitize.ts';
@@ -58,7 +62,10 @@ export function captureHcDispatch(state: TaskState, event: ToolResultEvent): Tas
   return { ...state, hcDispatches: [...prior, dispatch] };
 }
 
-export function registerHcDispatchObserver(pi: ExtensionAPI): void {
+export function registerHcDispatchObserver(
+  pi: ExtensionAPI,
+  publish?: (ctx: ExtensionContext) => void,
+): void {
   pi.on('tool_result', (event, ctx) => {
     if (!isHcDispatchTool(event.toolName)) return;
     const session = sid(ctx);
@@ -66,5 +73,6 @@ export function registerHcDispatchObserver(pi: ExtensionAPI): void {
     if (!next) return;
     pi.appendEntry(STATE_ENTRY_TYPE, { action: 'list', params: {}, ...next });
     commitState(session, next);
+    publish?.(ctx);
   });
 }

@@ -157,6 +157,20 @@ it('keeps an older user request when the overlay overflows and renders newest fi
   expect(lines.join('\n')).not.toContain('Removed');
 });
 
+it('shows older reviews above newer completed tasks and preserves newest-first within groups', async () => {
+  const { widget } = await setup([
+    {
+      action: 'create',
+      tasks: ['First', 'Second', 'Third', 'Fourth'].map((subject) => ({ subject })),
+    },
+    { action: 'update', id: 1, status: 'need_you', needYou: 'Review' },
+    { action: 'update', id: 2, status: 'done' },
+    { action: 'update', id: 3, status: 'need_you', needYou: 'Review' },
+    { action: 'update', id: 4, status: 'done' },
+  ]);
+  expect(widget.render(200).join(' ').match(/#\d+/g)).toEqual(['#3', '#1', '#4', '#2']);
+});
+
 describe('TaskOverlay — heading', () => {
   it("includes 'Tasks (done/total)' count", async () => {
     const { widget } = await setup([
@@ -267,8 +281,9 @@ describe('TaskOverlay — overflow collapse', () => {
     const lines = widget.render(200);
     // heading + 10 visible + 1 summary + trailing spacer = 13
     expect(lines).toHaveLength(13);
-    expect(lines[1]).toContain('✓ #12 c12');
-    expect(lines[2]).toContain('✓ #11 c11');
+    expect(lines[1]).toContain('○ #8 p8');
+    expect(lines[9]).toContain('✓ #12 c12');
+    expect(lines[10]).toContain('✓ #11 c11');
     expect(lines.join('\n')).not.toMatch(/#(?:9|10) /);
     // All pending present
     for (let i = 1; i <= 8; i++) expect(lines.join('\n')).toContain(`p${i}`);

@@ -19,9 +19,14 @@
  * correctly after upgrade.
  */
 
-import type { ExtensionAPI, ExtensionUIContext } from '@earendil-works/pi-coding-agent';
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+  ExtensionUIContext,
+} from '@earendil-works/pi-coding-agent';
 import type { KeyId } from '@earendil-works/pi-tui';
-import { COLLAPSE_KEY_OFF, resolveCollapseKey } from './config.ts';
+import { registerWeb } from './hub/bridge.ts';
+import { COLLAPSE_KEY_OFF, loadConfig, resolveCollapseKey } from './config.ts';
 import { I18N_NAMESPACE } from './state/i18n-bridge.ts';
 import { replayFromBranch } from './state/replay.ts';
 import {
@@ -29,6 +34,7 @@ import {
   evictSession,
   getActiveRenderSession,
   getRenderState,
+  getTasks,
   replaceState,
   setActiveRenderSession,
   sid,
@@ -137,6 +143,13 @@ export default function (
   let taskOverlay: TaskOverlay | undefined;
   const loadTaskOverlay = makeTaskOverlayLoader(importOverlay);
   let uiCtx: ExtensionUIContext | undefined;
+  let webUrl: string | undefined;
+  let reviews: ReadonlyMap<number, string> = new Map();
+  let results: ReadonlyMap<number, string> = new Map();
+  const webEnabled =
+    process.env.PI_TASKS_WEB === undefined
+      ? loadConfig().web === true
+      : process.env.PI_TASKS_WEB === '1';
   let lifecycleGeneration = 0;
 
   async function updateTaskOverlay(
@@ -151,14 +164,57 @@ export default function (
 
     taskOverlay ??= new TaskOverlay();
     taskOverlay.setUICtx(uiCtx);
+    if (webEnabled) {
+      taskOverlay.setWebUrl(webUrl);
+      taskOverlay.setReviewUrls(reviews, results);
+    }
     if (completedDisplay)
       taskOverlay.resetCompletedDisplayState(completedDisplay === 'hide-restored');
     taskOverlay.update();
   }
 
-  registerTaskTool(pi);
-  registerHcDispatchObserver(pi);
-  registerTasksCommand(pi);
+  let current: { id: string; ctx: ExtensionContext } | undefined;
+  function publish(ctx: ExtensionContext) {
+    if (!pi.events) return;
+    try {
+      const sessionId = sid(ctx);
+      const tasks = getTasks(sessionId)
+        .filter((task) => task.status !== 'deleted')
+        .map(({ id, subject, status, activeForm, needYou, blockedBy, agentActivity }) => ({
+          id,
+          subject,
+          status,
+          ...(activeForm !== undefined && { activeForm }),
+          ...(needYou !== undefined && { needYou }),
+          ...(blockedBy && { blockedBy: [...blockedBy] }),
+          ...(agentActivity && { agentActivity: { ...agentActivity } }),
+        }));
+      pi.events.emit('pi-tasks:board', {
+        sessionId,
+        cwd: ctx.cwd,
+        leafId: ctx.sessionManager.getLeafId(),
+        tasks,
+      });
+    } catch {
+      // A stale session or failing subscriber must never break task execution.
+    }
+  }
+  pi.events?.on('pi-tasks:request', () => {
+    if (current) publish(current.ctx);
+  });
+
+  registerTaskTool(pi, publish);
+  registerHcDispatchObserver(pi, publish);
+  registerTasksCommand(pi, () => webUrl);
+  if (webEnabled)
+    registerWeb(pi, (url, links, outputs) => {
+      reviews = links ?? new Map();
+      results = outputs ?? new Map();
+      taskOverlay?.setReviewUrls(reviews, results);
+      webUrl = url;
+      taskOverlay?.setWebUrl(url);
+      taskOverlay?.update();
+    });
 
   // Collapse/expand hotkey for the task overlay. The key is resolved once at
   // factory scope from config (register-once contract: a config change needs
@@ -187,14 +243,13 @@ export default function (
   // the replacement session's session_start replays it. Other errors are real replay
   // bugs and must propagate. The render is sid-gated so a child never refreshes the
   // foreground overlay.
-  const replayAndRefresh = async (
-    ctx: Parameters<typeof sid>[0] & Parameters<typeof replayFromBranch>[0],
-    resetDisplay: boolean,
-  ): Promise<void> => {
+  const replayAndRefresh = async (ctx: ExtensionContext, resetDisplay: boolean): Promise<void> => {
     let isForeground = false;
     try {
       const id = sid(ctx);
       replaceState(id, replayFromBranch(ctx));
+      if (current?.id === id) current.ctx = ctx;
+      publish(ctx);
       isForeground = id === getActiveRenderSession();
     } catch (e) {
       if (!isStaleCtxError(e)) throw e;
@@ -215,6 +270,10 @@ export default function (
       if (!isStaleCtxError(e)) throw e;
       return;
     }
+    if (!current || current.id === id || (ctx.hasUI && !getActiveRenderSession())) {
+      current = { id, ctx };
+    }
+    publish(ctx);
     if (!ctx.hasUI) return;
     // First UI-bearing session_start claims the foreground (the interactive
     // launcher, by spawn-ordering) without eagerly loading the overlay.
@@ -247,6 +306,7 @@ export default function (
       s = '';
     }
     // The shutting-down session's own data slot is always evicted.
+    if (!s || current?.id === s) current = undefined;
     evictSession(s);
     // Overlay teardown is sid-gated: a child shutdown (distinct sid) must not
     // dispose the foreground's overlay. Only the foreground's own shutdown

@@ -20,6 +20,39 @@ Restart Pi or run `/reload`, then use `/tasks` to view the board. Press `Ctrl+Sh
 └─ ✓ #1 Reproduce the migration problem
 ```
 
+## Built-in Web UI
+
+Set `"web": true` in `~/.config/pi-tasks/config.json` and run `/reload`. For a source checkout run `bun run build:web` first. Each interactive task heading links to the current session with **Web UI ↗**. Use `/tasks web` to display the URL on narrow terminals. The rest of the heading still toggles the panel. `PI_TASKS_WEB=0` disables Web for one process.
+
+The integrated service uses loopback and prefers port 4320. Sessions share `~/.pi/agent/pi-tasks-web/` and keep their own task snapshots. The service runs independently of Pi and survives a reload. The browser can read task titles, activity, paths and review data, and can send decisions back to Pi. Keep the listener private. The `present_ui` tool publishes briefs and decisions. A decision returns to its originating session as a follow-up. The agent decides how to update the task. Do not enable a separate UI Hub extension alongside this module.
+
+Run `node tests/web-smoke.mjs` after building to check the heading, board and decision delivery with an isolated server. The integrated Web code is adapted from `@johnnywu/pi-ui-hub` and retains its license under `extensions/hub/LICENSE`. The bundled dashboard includes Vercel UI SDK (`@ui-sdk/web` and `@ui-sdk/core`), distributed under the [Apache License 2.0](extensions/hub/UI-SDK-LICENSE).
+
+### Review links
+
+Use `present_ui` with `task_id` set to the current session's task number. The terminal and browser show **去审核 ↗** on that task. One pending decision opens directly. Several open a filtered list. The legacy `task-<number>-<slug>` card ID format also links a review. Unlinked cards stay in the session inbox.
+
+Completed tasks with linked briefs or submitted decisions keep a **查看成果 ↗** link in the terminal and Web board. Open the task's results to preview files, download originals and inspect the exact review revision. Pending decisions take priority. A submitted decision records user input and does not imply approval. Dismissals, closed publications and native requests for revision do not count as deliverables. Reusing a task number after clearing a list starts a new set of links. Publish a final brief with `task_id` and a distinct `card_id` for a standalone delivery.
+
+The shared workspace handles `/tasks?review=<uid>`, earlier `/cards/<uid>` links, version history and archives. A decision can supply `images` instead of HTML and script. Pass two distinct labels and use either a local `path` or a raster `src` data URL for each JPEG, PNG or WebP image. The submitted `审核意见` is the selected label or `退回修改`. Custom HTML continues to run inside a sandbox. A dismissal is separate from a revision request.
+
+### Local review assets
+
+Use the **资源** tab to search the selected sessions by filename, label or review title. Click a thumbnail or **预览** to inspect the original in place. Use ← / → to switch images within the review, wheel or pinch to zoom, drag to pan, and Esc to return. The toolbar rotates the view, toggles a checkerboard, offers 1× to 8× pixel scales and downloads the original. In split mode use **预览** to keep the divider draggable. Historical decisions retain the files of the submitted revision.
+
+```js
+present_ui({
+  task_id: 8, card_id: "cover", title: "Cover review", kind: "decision",
+  summary_markdown: "Choose the cover or request a revision.",
+  images: [{ label: "A", path: "exports/a.jpg" }, { label: "B", path: "exports/b.png" }],
+  attachments: [{ label: "Production notes", path: "exports/notes.pdf" }]
+})
+```
+
+A brief may consist of attachments alone. Paths resolve on the publishing machine relative to the session working directory or may be absolute. Supply only intended deliverables. Files are copied into the private Web state directory. Original downloads include embedded metadata. Anyone with access to the listener can download published files. Keep the listener on loopback. Final symlinks, dotfiles, the service's own storage and non-regular files are rejected.
+
+The implementation accepts up to 24 attachments in addition to a comparison pair, up to 512 MiB per file and 100 megapixels per previewable image. The JSON limit remains 1 MiB. Use paths for large files. JPEG, PNG and WebP get WebP thumbnails up to 480 px. Other files download as binary attachments. Identical content shares storage. Startup removes unreferenced files older than seven days. Current, archived and submitted versions retain their references. Older pending inline comparisons are indexed on startup when decodable. No original source files are deleted.
+
 ## Task titles and progress
 
 Write task text in the language of the user’s request unless they specify a preference.
@@ -58,6 +91,12 @@ Use `task({ action: "list" })` to find unassigned dispatches and `task({ action:
 The lead sets task status and progress with `task update`. Each `agentActivity` update replaces the displayed set of actions. Pass `{}` to clear it and show `activeForm`. `task get` lists individual attempts and their delivery results. The panel shows task IDs and lists the newest tasks first. `need_you` tasks show `!` and get priority when the panel runs out of space. `/tasks` lists them in their own group. Deleted tasks are hidden.
 
 The task list belongs to the current Pi session branch and is restored after `/reload` and compaction. The extension can also read snapshots written by earlier versions.
+
+## Board events
+
+Listen on `pi.events.on("pi-tasks:board", handler)` for a full snapshot after session replay, branch navigation, compaction, task changes and HC dispatches. Emit `pi.events.emit("pi-tasks:request", {})` after subscribing to receive the current board even when your extension loads later.
+
+Each event contains `{ sessionId, cwd, leafId, tasks }`. Match the session ID and replace the entire list, including when it is empty. Deleted tasks are omitted. Each task includes `id`, `subject`, `status` and, when present, `activeForm`, `needYou`, `blockedBy` and `agentActivity`. These events are read-only and do not change session storage.
 
 ## Configuration
 

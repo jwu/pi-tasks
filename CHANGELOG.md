@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.4.0
+
+- Add an opt-in local Web dashboard for session tasks, dependencies, agent activity and review history. Enable `web` in the Pi Tasks configuration and use the heading link or `/tasks web`.
+- Publish briefs and decisions with `present_ui`, compare images and deliver submissions back to their originating session. Disable the standalone UI Hub extension when using the integrated service.
+- Attach local files, search the resource library, inspect full-resolution previews and download original files. Submitted revisions retain their attachments.
+- Open linked results from completed tasks in the terminal or browser. Keep outstanding decisions accessible and order unfinished tasks first.
+
 ## 0.3.6
 
 - Reuse overlay settings between redraws and refresh them when configuration files change.

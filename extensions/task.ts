@@ -12,7 +12,7 @@
  * continue to import from `./task.js`.
  */
 
-import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
+import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { loadConfig, validateGuidanceFields } from './config.ts';
 import { formatStatusLabel, t } from './state/i18n-bridge.ts';
 import {
@@ -78,7 +78,10 @@ export const DEFAULT_PROMPT_GUIDELINES: string[] = [
   "Choose the subject in this order: a GitHub issue tracking the outcome ('Issue #<number> <GitHub title>'), then a GitHub pull request tracking it ('PR #<number> <GitHub title>'), then a short, verb-led task title. Use the issue title when the PR implements or closes the issue. Use the PR title for work specific to that PR. Use the original GitHub title from available context. If a higher-priority reference becomes known later, update the existing subject and keep its ID and dispatches. Write ordinary subjects, activeForm, and needYou in the language of the user’s request unless they specify a preference.",
 ];
 
-export function registerTaskTool(pi: ExtensionAPI): void {
+export function registerTaskTool(
+  pi: ExtensionAPI,
+  publish?: (ctx: ExtensionContext) => void,
+): void {
   const guidance = validateGuidanceFields(loadConfig().guidance);
   pi.registerTool({
     name: TOOL_NAME,
@@ -108,7 +111,10 @@ export function registerTaskTool(pi: ExtensionAPI): void {
       // tool was reached: a call made through another tool (`ctx.executeTool`, e.g. codemode)
       // never lands as a standalone `toolResult`, so its `details` alone would not survive
       // replay. Pi's own codemode persists its `store()` the same way.
-      if (changesState(result.op)) pi.appendEntry(STATE_ENTRY_TYPE, toolResult.details);
+      if (changesState(result.op)) {
+        pi.appendEntry(STATE_ENTRY_TYPE, toolResult.details);
+        publish?.(ctx);
+      }
       return toolResult;
     },
 
@@ -134,12 +140,20 @@ export function registerTaskTool(pi: ExtensionAPI): void {
 // /tasks slash command
 // ---------------------------------------------------------------------------
 
-export function registerTasksCommand(pi: ExtensionAPI): void {
+export function registerTasksCommand(pi: ExtensionAPI, getUrl?: () => string | undefined): void {
   pi.registerCommand(COMMAND_NAME, {
     description: 'Show all tasks on the current branch, grouped by status',
     handler: async (_args, ctx) => {
       if (!ctx.hasUI) {
         ctx.ui.notify(t('command.requires_interactive', ERR_REQUIRES_INTERACTIVE), 'error');
+        return;
+      }
+      if (_args?.trim() === 'web') {
+        const url = getUrl?.();
+        ctx.ui.notify(
+          url ?? 'Tasks Web is disabled or still connecting.',
+          url ? 'info' : 'warning',
+        );
         return;
       }
       const state = getState(sid(ctx));
