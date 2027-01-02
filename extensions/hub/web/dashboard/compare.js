@@ -1,6 +1,6 @@
 import { previewImages } from './preview.js';
 
-export function imageCompare({ images, onDraft, readOnly, value, viewOnly = false }) {
+export function imageCompare({ images, singleLabels = ['A', 'B'], view = {} }) {
   const root = document.createElement('div');
   root.className = 'image-compare';
 
@@ -61,11 +61,12 @@ export function imageCompare({ images, onDraft, readOnly, value, viewOnly = fals
   stage.append(divider, slider);
   const hint = document.createElement('div');
   hint.className = 'compare-hint';
-  hint.textContent = '拖动分隔线 · 滚轮或方向键微调 · 双击居中';
+  hint.textContent = '拖动分隔线，聚焦后用滚轮或方向键微调，双击居中';
   root.append(hint);
 
   function split(percent) {
     slider.valueAsNumber = percent;
+    view.percent = slider.valueAsNumber;
     stage.style.setProperty('--split', `${slider.value}%`);
     slider.setAttribute('aria-valuetext', `${slider.value}%`);
   }
@@ -74,13 +75,14 @@ export function imageCompare({ images, onDraft, readOnly, value, viewOnly = fals
   slider.addEventListener(
     'wheel',
     (event) => {
-      if (event.ctrlKey || event.metaKey || !event.deltaY) return;
+      if (document.activeElement !== slider || event.ctrlKey || event.metaKey || !event.deltaY)
+        return;
       event.preventDefault();
       split(slider.valueAsNumber - Math.sign(event.deltaY));
     },
     { passive: false },
   );
-  split(50);
+  split(view.percent ?? 50);
 
   function openPreview(index, trigger) {
     const group = images.map((item, i) => ({
@@ -95,6 +97,7 @@ export function imageCompare({ images, onDraft, readOnly, value, viewOnly = fals
   preview.className = 'compare-preview';
   preview.onclick = () => openPreview(active, preview);
   function show(mode) {
+    view.mode = mode;
     active = mode === 3 ? 1 : 0;
     stage.dataset.mode = ['split', 'pair', 'single', 'single'][mode];
     slider.hidden = divider.hidden = hint.hidden = mode !== 0;
@@ -102,21 +105,15 @@ export function imageCompare({ images, onDraft, readOnly, value, viewOnly = fals
       frame.hidden = mode >= 2 && mode !== i + 2;
     });
   }
-  buttons(modes, ['滑动对比', '并排', '单看 A', '单看 B'], 0, show);
+  buttons(
+    modes,
+    ['滑动对比', '并排', ...singleLabels.map((label) => '单看 ' + label)],
+    view.mode ?? 0,
+    show,
+  );
   // Keep the preview action outside the mutually exclusive mode buttons.
   modes.after(preview);
-  show(0);
+  show(view.mode ?? 0);
 
-  if (viewOnly) return root;
-  const choices = group('审核意见');
-  choices.className = 'compare-choices';
-  const labels = [...images.map((image) => image.label), '退回修改'];
-  buttons(choices, labels, labels.indexOf(value), (i) => {
-    if (!readOnly) onDraft({ 审核意见: labels[i] });
-  });
-  if (readOnly) {
-    for (const button of choices.children) button.disabled = true;
-    choices.append('只读');
-  }
   return root;
 }

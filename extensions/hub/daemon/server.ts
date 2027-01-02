@@ -1,23 +1,25 @@
-import { prepareFiles, pruneFiles, publicFiles, serveAsset } from './assets.ts';
+import { prepareFeedback, prepareFiles, pruneFiles, publicFiles, serveAsset } from './assets.ts';
 import { serveDashboard } from '../web/dashboard.ts';
 import { randomBytes } from 'node:crypto';
 import { createServer, type ServerResponse, type IncomingMessage, type Server } from 'node:http';
 import { networkInterfaces } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   isObject,
   REQUIRED_CAPABILITIES,
   validatePublication,
+  type Asset,
   type Card,
+  type Commit,
   type DaemonInfo,
   type Publication,
-  type Snapshot,
+  type ReviewReference,
   type State,
   type SummaryItem,
 } from '../protocol.ts';
 import { srcdoc } from '../web/sandbox.ts';
 import { linkedTask } from '../protocol.ts';
-import { atomicWrite, openStore, payload, readJson, stateHome } from './store.ts';
+import { atomicWrite, openStore, payload, readJson, stateHome, type Receipt } from './store.ts';
 import { Conflict } from './task.ts';
 
 export function sortLanAddresses(addresses: string[]): string[] {
@@ -37,17 +39,94 @@ function json(res: ServerResponse, data: unknown, status = 200) {
     .end(JSON.stringify(data));
 }
 
-async function body(req: IncomingMessage): Promise<State> {
+const jsonLimit = 2 ** 20;
+const feedbackLimit = 20 * jsonLimit;
+
+async function readBody(req: IncomingMessage, limit: number) {
+  if (Number(req.headers['content-length']) > limit) throw new RangeError();
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > 2 ** 20) throw new RangeError();
+    if (size > limit) throw new RangeError();
     chunks.push(chunk);
   }
-  const data = JSON.parse(Buffer.concat(chunks).toString() || '{}');
+  return Buffer.concat(chunks);
+}
+
+function parseState(text: string): State {
+  const data = JSON.parse(text);
   if (!isObject(data)) throw new SyntaxError();
   return data;
+}
+
+async function body(req: IncomingMessage) {
+  return parseState((await readBody(req, jsonLimit)).toString() || '{}');
+}
+
+async function feedbackBody(req: IncomingMessage) {
+  const bytes = await readBody(req, feedbackLimit + jsonLimit + 64 * 1024);
+  const form = await new Response(bytes, {
+    headers: { 'Content-Type': req.headers['content-type']! },
+  })
+    .formData()
+    .catch(() => {
+      throw new SyntaxError();
+    });
+  const files: File[] = [];
+  let text: string | undefined;
+  let total = 0;
+  for (const [key, value] of form) {
+    if (key === 'payload' && typeof value === 'string' && text === undefined) {
+      if (Buffer.byteLength(value) > jsonLimit) throw new RangeError();
+      text = value;
+    } else if (key === 'files' && typeof value !== 'string') {
+      if (!value.size) throw new SyntaxError();
+      total += value.size;
+      if (files.length >= 8 || total > feedbackLimit) throw new RangeError();
+      files.push(value);
+    } else throw new SyntaxError();
+  }
+  if (!text) throw new SyntaxError();
+  const data = parseState(text);
+  if (files.length && (typeof data.revision !== 'string' || !data.revision))
+    throw new SyntaxError();
+  return { data, files };
+}
+
+function validReferences(
+  value: unknown,
+  note: string,
+  assets: number,
+  attachments: number,
+): value is ReviewReference[] {
+  if (!Array.isArray(value) || value.length > 128) return false;
+  // Offsets use JavaScript UTF-16 indices and must not split a surrogate pair.
+  const splitsPair = (offset: number) => (note.codePointAt(offset - 1) ?? 0) > 0xffff;
+  let previousEnd = 0;
+  for (const ref of value) {
+    if (!isObject(ref) || Object.keys(ref).length !== 4) return false;
+    const { start, end, source, index } = ref;
+    if (
+      typeof start !== 'number' ||
+      !Number.isSafeInteger(start) ||
+      start < previousEnd ||
+      typeof end !== 'number' ||
+      !Number.isSafeInteger(end) ||
+      end <= start ||
+      end > note.length ||
+      splitsPair(start) ||
+      splitsPair(end) ||
+      (source !== 'asset' && source !== 'attachment') ||
+      typeof index !== 'number' ||
+      !Number.isSafeInteger(index) ||
+      index < 0 ||
+      index >= (source === 'asset' ? assets : attachments)
+    )
+      return false;
+    previousEnd = end;
+  }
+  return true;
 }
 
 function emit(res: ServerResponse, event: string, data: unknown) {
@@ -57,10 +136,6 @@ function emit(res: ServerResponse, event: string, data: unknown) {
 function toSummaryItem(card: Card): SummaryItem {
   const { uid, cardId, title, kind, status, updatedAt } = card;
   return { uid, cardId, title, kind, status, updatedAt };
-}
-
-function deliver(res: ServerResponse, snapshot: Snapshot) {
-  emit(res, 'card.committed', payload(snapshot));
 }
 
 function listen(server: Server, host: string, port: number) {
@@ -86,6 +161,37 @@ export async function startServer() {
   await pruneFiles(home, store.referencedFiles());
   const streams = new Map<ServerResponse, string | undefined>();
 
+  // Only authenticated session streams receive local file paths.
+  function deliver(res: ServerResponse, snapshot: Receipt) {
+    const localFile = ({ name, bytes, mime, digest }: Asset) => ({
+      name,
+      bytes,
+      mime,
+      path: resolve(home, 'assets', digest),
+    });
+    const event: Commit = payload(snapshot, snapshot.attachments?.map(localFile));
+    if (snapshot.references?.length) {
+      const seen = new Set<string>();
+      event.referenceFiles = [];
+      for (const { source, index, start, end } of snapshot.references) {
+        const key = `${source}:${index}`;
+        if (seen.has(key)) continue;
+        const file = (source === 'asset' ? snapshot.publication?.assets : snapshot.attachments)?.[
+          index
+        ];
+        if (!file) continue;
+        seen.add(key);
+        event.referenceFiles.push({
+          source,
+          index,
+          label: snapshot.note.slice(start, end),
+          ...localFile(file),
+        });
+      }
+    }
+    emit(res, 'card.committed', event);
+  }
+
   function subscribe(res: ServerResponse, sessionId?: string) {
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
@@ -109,7 +215,7 @@ export async function startServer() {
     for (const [res, owner] of streams) if (!owner) emit(res, event, {});
   }
 
-  function changed(sessionId: string, snapshot?: Snapshot, readCard?: Card, closedUid?: string) {
+  function changed(sessionId: string, snapshot?: Receipt, readCard?: Card, closedUid?: string) {
     invalidate();
     const summary = store.summary(sessionId);
     for (const [res, owner] of streams) {
@@ -177,6 +283,7 @@ export async function startServer() {
             status,
             archived,
             revision,
+            revisionRequested: store.revisionRequested(uid, revision),
             sessionId,
             sessionName,
             cwd,
@@ -190,10 +297,14 @@ export async function startServer() {
         results: query.get('scope') === 'all' ? store.results() : undefined,
       });
     }
-    const asset = /^\/api\/assets\/([a-f0-9-]{36})\/([a-f0-9-]{36})\/(\d+)$/.exec(path);
+    const asset =
+      /^\/api\/assets\/([a-f0-9-]{36})\/([a-f0-9-]{36})\/(feedback\/)?(0|[1-9]\d*)$/.exec(path);
     if (asset && (get || req.method === 'HEAD')) {
-      const card = store.detail(asset[1], asset[2])?.card;
-      return serveAsset(res, home, card?.assets?.[Number(asset[3])], query, req.method === 'HEAD');
+      const [, uid, revision, feedback, index] = asset;
+      const file = feedback
+        ? store.feedback(uid, revision, Number(index))
+        : store.detail(uid, revision)?.card.assets?.[Number(index)];
+      return serveAsset(res, home, file, query, req.method === 'HEAD');
     }
     const review = /^\/api\/reviews\/([^/]+)(\/frame)?$/.exec(path);
     if (get && review) {
@@ -241,6 +352,7 @@ export async function startServer() {
         ...publicFiles(card),
         taskId: card.taskScope === store.scopeOf(sessionId) ? linkedTask(card) : undefined,
         hasFrame: !!card.html,
+        publishedAt: detail.publishedAt,
         answer,
         versions,
         historical,
@@ -333,10 +445,18 @@ export async function startServer() {
     }
     const action = /^\/api\/cards\/([^/]+)\/(read|commit)$/.exec(path);
     if (post && action) {
-      if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) {
+      const multipart =
+        action[2] === 'commit' &&
+        /^multipart\/form-data\s*(?:;|$)/i.test(req.headers['content-type'] ?? '');
+      if (
+        (multipart || req.headers.origin) &&
+        req.headers.origin !== `http://${req.headers.host}`
+      ) {
         return json(res, { error: 'Cross-origin submission' }, 403);
       }
-      const data = await body(req);
+      const { data, files } = multipart
+        ? await feedbackBody(req)
+        : { data: await body(req), files: [] };
       const card = store.cards.get(action[1]);
       if (!card) return json(res, { error: 'Unknown card' }, 404);
       if (data.revision !== undefined && data.revision !== card.revision) {
@@ -351,11 +471,19 @@ export async function startServer() {
       }
       if (!['pending', 'unread', 'read'].includes(card.status))
         return json(res, { error: 'Card already resolved' }, 409);
-      const { action: choice = 'commit', committedState = {}, note = '' } = data;
+      const { action: choice = 'commit', committedState = {}, note = '', references } = data;
       if (
+        ['files', 'attachments', 'assets', 'path', 'digest', 'referenceFiles'].some(
+          (key) => key in data,
+        ) ||
         (choice !== 'commit' && choice !== 'dismiss') ||
         !isObject(committedState) ||
-        typeof note !== 'string'
+        typeof note !== 'string' ||
+        (references !== undefined &&
+          (!validReferences(references, note, card.assets?.length ?? 0, files.length) ||
+            (references.length > 0 && data.revision === undefined))) ||
+        (data.revisionRequested !== undefined &&
+          (data.revisionRequested !== true || choice !== 'commit' || card.kind !== 'decision'))
       ) {
         return json(res, { error: 'Invalid submission' }, 400);
       }
@@ -363,13 +491,28 @@ export async function startServer() {
         const pair = store.detail(card.uid)?.card.images;
         if (
           pair &&
-          ![...pair.map((i) => i.label), '退回修改'].includes(
-            String(committedState['审核意见'] ?? ''),
-          )
+          (typeof committedState['审核意见'] !== 'string' ||
+            ![...pair.map((i) => i.label), '退回修改'].includes(committedState['审核意见']))
         )
           return json(res, { error: '请选择一版图片或退回修改' }, 400);
       }
-      const snapshot = store.commit(card, choice, committedState, note);
+      let attachments;
+      if (files.length) {
+        try {
+          attachments = await prepareFeedback(home, files);
+        } catch {
+          return json(res, { error: 'Invalid feedback attachment' }, 400);
+        }
+      }
+      const snapshot = store.commit(
+        card,
+        choice,
+        committedState,
+        note,
+        data.revisionRequested === true,
+        attachments,
+        references,
+      );
       changed(card.sessionId, snapshot);
       return json(res, {
         commitId: snapshot.commitId,

@@ -28,7 +28,7 @@ import {
   type Task,
 } from '../protocol.ts';
 import { normalizeRemote } from '../remote.ts';
-import { inlinePair, publicFiles } from './assets.ts';
+import { inlinePair, publicAssets, publicFiles } from './assets.ts';
 import { Conflict, reviseTask } from './task.ts';
 
 export function stateHome() {
@@ -61,14 +61,14 @@ function directory(path: string) {
 }
 
 // The source file is authoritative. An interrupted second rename leaves a stale fingerprint.
-function collection<T, M>(home: string, name: string, project: (value: T) => M) {
+function collection<T, M>(home: string, name: string, project: (value: T) => M, indexVersion = 3) {
   const dir = join(home, name);
   const index = join(home, 'index', name);
   mkdirSync(index, { recursive: true, mode: 0o700 });
   const rows = new Map<string, M>();
   function stamp(file: string) {
     const stat = statSync(join(dir, file), { bigint: true });
-    return `3:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+    return `${indexVersion}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
   }
   function cache(file: string, value: T) {
     const row = project(value);
@@ -101,14 +101,24 @@ function collection<T, M>(home: string, name: string, project: (value: T) => M) 
   return { rows, write, read };
 }
 
-type Receipt = Snapshot & { publication?: Card; order?: number; closed?: boolean };
-function receiptRow({ committedState, note, publication, ...row }: Receipt) {
+function requestsRevision(action: Commit['action'], state: State, explicit?: boolean) {
+  return action === 'commit' && (explicit === true || state['审核意见'] === '退回修改');
+}
+
+function publicationTime(card?: Card) {
+  // Legacy cards kept their original timestamp only until first read or resolution.
+  return card && (card.publishedAt ?? (isOpen(card) ? card.updatedAt : undefined));
+}
+
+export type Receipt = Snapshot & { publication?: Card; order?: number; closed?: boolean };
+function receiptRow({ committedState, note, references, publication, ...row }: Receipt) {
   return {
     ...row,
     hasPublication: !!publication,
+    publishedAt: publicationTime(publication),
     taskId: publication && linkedTask(publication),
     taskScope: publication?.taskScope,
-    revisionRequested: committedState['审核意见'] === '退回修改',
+    revisionRequested: requestsRevision(row.action, committedState, row.revisionRequested),
     assets: publication?.assets,
   };
 }
@@ -247,7 +257,7 @@ export function openStore(home: string) {
 
   const records = collection(home, 'cards', cardRow);
   const cards = records.rows;
-  const receipts = collection(home, 'commits', receiptRow);
+  const receipts = collection(home, 'commits', receiptRow, 4);
   const snapshots = [...receipts.rows.values()].sort((a, b) => a.commitSeq - b.commitSeq);
   let seq = snapshots.at(-1)?.commitSeq ?? 0;
   // Publication order survives timestamp ties, restarts and late delivery ACKs.
@@ -558,6 +568,7 @@ export function openStore(home: string) {
       publicationTask: tasks.get(sessionId),
       uid: existing?.uid ?? randomUUID(),
       revision: randomUUID(),
+      publishedAt: updatedAt,
       updatedAt,
       status: kind === 'decision' ? 'pending' : 'unread',
     });
@@ -568,7 +579,15 @@ export function openStore(home: string) {
     return save({ ...readCard(card.uid), status: 'read', updatedAt: new Date().toISOString() });
   }
 
-  function commit(card: Card, action: Commit['action'], committedState: State, note: string) {
+  function commit(
+    card: Card,
+    action: Commit['action'],
+    committedState: State,
+    note: string,
+    revisionRequested = false,
+    attachments?: Asset[],
+    references?: Commit['references'],
+  ) {
     const current = cards.get(card.uid);
     if (
       current?.revision !== card.revision ||
@@ -586,8 +605,11 @@ export function openStore(home: string) {
       kind,
       revision,
       action,
+      ...(revisionRequested ? { revisionRequested: true } : {}),
       committedState,
       note,
+      ...(attachments?.length ? { attachments } : {}),
+      ...(references?.length ? { references } : {}),
       commitId: randomUUID(),
       commitSeq: ++seq,
       order: ++order,
@@ -667,24 +689,47 @@ export function openStore(home: string) {
           ? briefs.read(brief.revision).card
           : readCard(uid);
     const entries = [...(history?.values() ?? [])]
-      .filter(
-        (entry) =>
-          entry.taskScope === card.taskScope &&
-          (entry.taskId ?? (entry.revision === row.revision ? linkedTask(row) : undefined)) ===
-            linkedTask(card),
-      )
+      .filter((entry) => {
+        const legacy = !entry.hasPublication && entry.revision === row.revision;
+        const scope = legacy ? row.taskScope : entry.taskScope;
+        const taskId = legacy ? linkedTask(row) : entry.taskId;
+        return scope === card.taskScope && taskId === linkedTask(card);
+      })
       .reverse()
-      .map(({ revision, title, action, committedAt, deliveryStatus }) => ({
-        revision,
-        title,
-        action,
-        committedAt,
-        deliveryStatus,
-      }));
-    return { card, task, historical, answer: receipt && payload(receipt), versions: entries };
+      .map(
+        ({
+          revision,
+          title,
+          action,
+          publishedAt,
+          committedAt,
+          deliveryStatus,
+          revisionRequested,
+        }) => ({
+          revision,
+          title,
+          action,
+          publishedAt,
+          committedAt,
+          deliveryStatus,
+          revisionRequested: revisionRequested || undefined,
+        }),
+      );
+    return {
+      card,
+      task,
+      historical,
+      answer:
+        receipt && payload(receipt, publicAssets(uid, card.revision, receipt.attachments, true)),
+      versions: entries,
+      publishedAt: receipt ? publicationTime(receipt.publication) : publicationTime(card),
+    };
   }
   return {
     ...boardStore,
+    revisionRequested(uid: string, revision: string) {
+      return versions.get(uid)?.get(revision)?.revisionRequested || undefined;
+    },
     results,
     adopt,
     async migrateInlinePairs() {
@@ -695,11 +740,16 @@ export function openStore(home: string) {
         if (migrated && cards.get(row.uid) === row) save(migrated);
       }
     },
+    feedback(uid: string, revision: string, index: number) {
+      return versions.get(uid)?.get(revision)?.attachments?.[index];
+    },
     referencedFiles() {
       const keys = new Set<string>();
       for (const rows of [cards, receipts.rows, briefs.rows])
         for (const row of rows.values())
           for (const asset of row.assets ?? []) keys.add(asset.digest);
+      for (const receipt of receipts.rows.values())
+        for (const asset of receipt.attachments ?? []) keys.add(asset.digest);
       return keys;
     },
     cards,
@@ -718,7 +768,7 @@ export function openStore(home: string) {
   };
 }
 
-export function payload(snapshot: Receipt): Commit {
+export function payload<T>(snapshot: Receipt, attachments?: T[]): Commit<T> {
   const {
     uid,
     cardId,
@@ -735,6 +785,11 @@ export function payload(snapshot: Receipt): Commit {
   return {
     uid,
     cardId,
+    ...(attachments?.length ? { attachments } : {}),
+    ...(snapshot.references?.length ? { references: snapshot.references } : {}),
+    taskId: snapshot.publication && linkedTask(snapshot.publication),
+    revisionRequested:
+      requestsRevision(action, committedState, snapshot.revisionRequested) || undefined,
     sessionId,
     title,
     kind,

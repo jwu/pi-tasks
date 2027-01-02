@@ -86,12 +86,13 @@ const parameters = Type.Object({
   title: Type.String({
     minLength: 1,
     description:
-      'Short descriptive title stating what this briefing or decision is about (shown directly in the TUI pending list).',
+      'Short title shown in the TUI pending list. For a revision, briefly summarize what changed and use summary_markdown to state what the reviewer should confirm this round.',
   }),
   kind: Type.Enum(['brief', 'decision'] as const, { type: 'string' }),
   summary_markdown: Type.String({
     minLength: 1,
-    description: 'Self-contained static summary for the session history.',
+    description:
+      'Self-contained summary for session history. Specify what needs review this round.',
   }),
   links: Type.Optional(
     Type.Array(
@@ -115,7 +116,7 @@ const parameters = Type.Object({
   html: Type.Optional(
     Type.String({
       description:
-        'Required unless images or attachments are provided. An HTML fragment inside an isolated iframe.',
+        'Required unless images or attachments are provided. Show the work read-only by default in an isolated HTML fragment. The page footer handles feedback and submission. Avoid duplicate edit fields and submit buttons. For structured choices use ui.setDraft. ui.commit only prefills a draft for manual submission.',
     }),
   ),
   script: Type.Optional(Type.String()),
@@ -156,12 +157,47 @@ function decodeLinks(value: unknown): CardLink[] | undefined {
   return normalizeCardLinks(value);
 }
 
+function referenceMarker(label: string, position: number) {
+  return `【${JSON.stringify(label).slice(1, -1)} #${position + 1}】`;
+}
+
+function formatNote({ note, references, referenceFiles }: Commit) {
+  if (!references?.length || !referenceFiles?.length) return note;
+  let text = '';
+  let cursor = 0;
+  for (const { start, end, source, index } of references) {
+    const position = referenceFiles.findIndex(
+      (file) => file.source === source && file.index === index,
+    );
+    if (position < 0) continue;
+    text += note.slice(cursor, start) + referenceMarker(note.slice(start, end), position);
+    cursor = end;
+  }
+  return text + note.slice(cursor);
+}
+
 function format(commit: Commit) {
-  const verb = commit.action === 'dismiss' ? 'Dismissed' : 'Committed';
+  const revise =
+    commit.revisionRequested ||
+    (commit.action === 'commit' && commit.committedState['审核意见'] === '退回修改');
+  const referenced = commit.referenceFiles ?? [];
+  const otherFiles = commit.attachments?.filter(
+    (_, index) => !referenced.some((file) => file.source === 'attachment' && file.index === index),
+  );
+  const verb = revise ? '退回修改' : commit.action === 'dismiss' ? 'Dismissed' : 'Committed';
   return (
     `**${verb} ${commit.kind} — ${commit.title}** (${commit.cardId})\n\n` +
+    (revise
+      ? `请根据审核意见修改原稿，使用 present_ui 重新送审。沿用原来的 ${commit.taskId ? 'task_id=' + commit.taskId + ' 和 ' : ''}card_id=${JSON.stringify(commit.cardId)}，并说明本轮修改内容。\n\n`
+      : '') +
     `Submitted state\n\n    ${JSON.stringify(commit.committedState)}\n\n` +
-    (commit.note ? `Note\n\n${commit.note}\n\n` : '') +
+    (commit.note ? `Note\n\n${formatNote(commit)}\n\n` : '') +
+    (referenced.length
+      ? `审核意见引用（共享原件只读，请勿原地修改。如需编辑，请先另存副本。）\n\n${referenced.map(({ label, source, index, name, path }, position) => `    ${referenceMarker(label, position)}（${source === 'asset' ? '稿件文件' : '审核意见附件'} ${index + 1}）→ ${JSON.stringify(name)}\n    ${path}`).join('\n\n')}\n\n`
+      : '') +
+    (otherFiles?.length
+      ? `审核意见附件\n\n以下本机路径指向审核人提供的附件。共享原件只读，请勿原地修改。如需编辑，请先另存副本。\n\n${otherFiles.map(({ name, bytes, path }) => `    ${JSON.stringify(name)}（${bytes} 字节）\n    ${path}`).join('\n\n')}\n\n`
+      : '') +
     `Commit ${commit.commitSeq} · ${commit.committedAt}`
   );
 }

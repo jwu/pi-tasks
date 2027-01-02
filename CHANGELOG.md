@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
+
+- Use @ to reference images, videos and files in a review. The original session receives the referenced files’ names and local paths. Saved references open the files from that round.
+- Keep the feedback editor visible at the bottom of the window while review materials scroll above it. Paste, drop or select files and review them before submission. Feedback attachments remain with the original response.
+- Embedded dashboard calls to `ui.commit` now prefill a draft. Reviewers submit it explicitly in the footer.
+- Review decisions newest first, with each saved draft, its files and the reviewer's feedback grouped together. Open earlier rounds read-only without losing the current note.
+- Compare the latest review with any saved round, including returned drafts. Switch images and preview originals without changing the review selection.
+- Return custom decisions for revision with an optional note. Preserve form values and the original task reference when sending feedback to the agent.
+- Require an explicit choice on image comparisons even when the publisher supplied a default.
 
 ## 0.5.0
 

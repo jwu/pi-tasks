@@ -286,7 +286,7 @@ export function mountVersions(root, record, task, caption, refresh) {
             const a = images(v)[indexes[i]];
             return asImage(a, versionName(record, v) + ' · ' + (a.label || a.name));
           });
-          stage.replaceChildren(imageCompare({ images: sources, viewOnly: true }));
+          stage.replaceChildren(imageCompare({ images: sources }));
         }
         sides.forEach((v, i) => {
           const options = images(v);

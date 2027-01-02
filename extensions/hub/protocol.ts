@@ -8,6 +8,9 @@ export const REQUIRED_CAPABILITIES = [
   'file-assets',
   'task-results',
   'result-versions',
+  'review-rounds',
+  'review-feedback',
+  'review-references',
 ] as const;
 export type DaemonCapability = (typeof REQUIRED_CAPABILITIES)[number];
 
@@ -109,6 +112,7 @@ export interface Publication extends SessionMetadata {
 }
 
 export interface Card extends Publication {
+  publishedAt?: string;
   assets?: Asset[];
   archived?: boolean;
   restored?: boolean;
@@ -138,7 +142,29 @@ export interface Summary {
   resultTaskIds: number[];
 }
 
-export interface Commit extends Pick<Card, 'uid' | 'cardId' | 'sessionId' | 'title' | 'kind'> {
+export type PublicAsset = Omit<Asset, 'digest'> & {
+  url: string;
+  download: string;
+  thumbnail?: string;
+};
+
+export interface ReviewReference {
+  start: number;
+  end: number;
+  source: 'asset' | 'attachment';
+  index: number;
+}
+
+export interface Commit<T = Pick<Asset, 'name' | 'bytes' | 'mime'> & { path: string }> extends Pick<
+  Card,
+  'uid' | 'cardId' | 'sessionId' | 'title' | 'kind'
+> {
+  attachments?: T[];
+  references?: ReviewReference[];
+  // Only populated for the authenticated session stream.
+  referenceFiles?: (T & Pick<ReviewReference, 'source' | 'index'> & { label: string })[];
+  taskId?: number;
+  revisionRequested?: boolean;
   commitId: string;
   commitSeq: number;
   action: 'commit' | 'dismiss';
@@ -147,7 +173,7 @@ export interface Commit extends Pick<Card, 'uid' | 'cardId' | 'sessionId' | 'tit
   committedAt: string;
 }
 
-export interface Snapshot extends Commit {
+export interface Snapshot extends Commit<Asset> {
   revision: string;
   deliveryStatus: 'pending_delivery' | 'delivered';
 }
@@ -156,8 +182,12 @@ export interface CardDetail {
   card: Card;
   task?: Task;
   historical: boolean;
-  answer?: Commit;
-  versions: Pick<Snapshot, 'revision' | 'title' | 'action' | 'committedAt' | 'deliveryStatus'>[];
+  answer?: Commit<PublicAsset>;
+  publishedAt?: string;
+  versions: (Pick<
+    Snapshot,
+    'revision' | 'title' | 'action' | 'committedAt' | 'deliveryStatus' | 'revisionRequested'
+  > & { publishedAt?: string })[];
 }
 
 export function isObject(value: unknown): value is State {

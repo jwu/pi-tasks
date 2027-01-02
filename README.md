@@ -4,6 +4,8 @@
 
 [Track two agents on one task](https://jwu.github.io/en/pi-herdr/#track-both-scouts-on-one-task) in a Pi code review. [中文演示](https://jwu.github.io/wiki/pi-herdr/#用-pi-tasks-看父子-agent-做到哪一步了)
 
+[产品目标与迭代路线（中文）](docs/roadmap.md) · Current workflows, proposed review screens and acceptance criteria.
+
 ## Install
 
 ```sh
@@ -32,7 +34,19 @@ Run `node tests/web-smoke.mjs` after building to check the heading, board and de
 
 Use `present_ui` with `task_id` set to the current session's task number. The terminal and browser show **去审核 ↗** on that task. One pending decision opens directly. Several open a filtered list. The legacy `task-<number>-<slug>` card ID format also links a review. Unlinked cards stay in the session inbox.
 
-Completed tasks with linked briefs or submitted decisions keep a **查看成果 ↗** link in the terminal and Web board. Open the task's results to preview files, download originals and inspect the exact review revision. Pending decisions take priority. A submitted decision records user input and does not imply approval. Dismissals, closed publications and native requests for revision do not count as deliverables. Reusing a task number after clearing a list starts a new set of links. Publish a final brief with `task_id` and a distinct `card_id` for a standalone delivery.
+For another round of the same review, reuse the session, task list, `task_id` and `card_id`. Give the revision a short `title` describing the change and state what needs a decision in `summary_markdown`. The latest round opens first. Scroll down to see each earlier submission with its files, decision and note. Only rounds with saved responses appear below the current draft. Replacing a pending draft does not save a response.
+
+Choose **与上一轮对比** on the latest review to compare it with the previous response, including a draft returned for revision. Use the round selector to choose an older draft. When both rounds contain images, choose a file on each side and use the slider, side-by-side view or single-image view. The image selectors only change the comparison. **退出对比** restores the timeline with your note and review choice intact.
+
+Single reviews, timelines and comparisons share one editor pinned to the bottom of the window. The header and session sidebar stay in place. The review scrolls across the remaining workspace, with the scrollbar at the right edge of the window. Long notes scroll inside the editor. Enter a note, choose an outcome and click **提交审核**. **退回修改** asks the original session for another draft. **不采纳并关闭** ends the review without requesting one. Submitting a decision does not pin a version or complete the task.
+
+Paste a screenshot into the editor, drop files onto it or use **+**. Review the selection and remove unwanted files before submitting. Up to eight nonempty files totaling 20 MiB can accompany a response. JPEG, PNG and WebP previews are supported. Files upload on submission and remain with the response in that round, separate from deliverables. Attachments can be downloaded by anyone with access to the dashboard. The original session receives local paths to shared originals. Copy them before editing.
+
+Type `@` or click **@** to search this round’s files and your pending uploads. Pick an item with a click or use the arrow keys and Enter. Images, videos and other files have separate labels such as 图一, 视频一 and 文件一. Only selections create references. Removing a referenced upload marks its mentions for replacement or deletion. Each response supports up to 128 mentions. The original session receives the file names and local paths. Reopening the review resolves each mention against the saved round.
+
+For custom HTML, present the material read-only by default. Use `ui.setDraft` for structured choices only when needed. In the dashboard, `ui.commit` now prepares a draft for manual submission in the editor. It cannot bypass the final review step. Switching comparisons retains the draft, while reloading the page discards unsent changes.
+
+Completed tasks with linked briefs or submitted decisions keep a **查看成果 ↗** link in the terminal and Web board. Open the task's results to preview files, download originals and inspect the exact review revision. Pending decisions take priority. A submitted decision records user input and does not imply approval. Dismissals, closed publications and requests for revision do not count as deliverables. Reusing a task number after clearing a list starts a new set of links. Publish a final brief with `task_id` and a distinct `card_id` for a standalone delivery.
 
 The shared workspace handles `/tasks?review=<uid>`, earlier `/cards/<uid>` links, version history and archives. A decision can supply `images` instead of HTML and script. Pass two distinct labels and use either a local `path` or a raster `src` data URL for each JPEG, PNG or WebP image. The submitted `审核意见` is the selected label or `退回修改`. Custom HTML continues to run inside a sandbox. A dismissal is separate from a revision request.
 

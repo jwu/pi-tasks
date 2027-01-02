@@ -36,8 +36,17 @@ async function inspectImage(file: string, tmp: string, mime: string) {
   return { width: rotated ? data.height : data.width, height: rotated ? data.width : data.height };
 }
 
-// Only the authenticated publication handler can import files. A browser
-// request never supplies a path, filename, media type or storage key.
+function mediaType(magic: Buffer) {
+  return magic.subarray(0, 3).equals(Buffer.from([255, 216, 255]))
+    ? 'image/jpeg'
+    : magic.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))
+      ? 'image/png'
+      : magic.toString('latin1', 0, 4) === 'RIFF' && magic.toString('latin1', 8, 12) === 'WEBP'
+        ? 'image/webp'
+        : 'application/octet-stream';
+}
+
+// Only the authenticated publication handler can import a local path.
 async function ingest(
   home: string,
   cwd: string,
@@ -63,13 +72,7 @@ async function ingest(
       throw Error('Expected a regular file up to 512 MiB');
     const magic = Buffer.alloc(12);
     await handle.read(magic, 0, 12, 0);
-    const mime = magic.subarray(0, 3).equals(Buffer.from([255, 216, 255]))
-      ? 'image/jpeg'
-      : magic.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))
-        ? 'image/png'
-        : magic.toString('ascii', 0, 4) === 'RIFF' && magic.toString('ascii', 8, 12) === 'WEBP'
-          ? 'image/webp'
-          : 'application/octet-stream';
+    const mime = mediaType(magic);
     if (comparison && !imageFormats.includes(mime)) throw Error('Expected JPEG, PNG or WebP');
     const hash = createHash('sha256');
     const stream = handle.createReadStream({ start: 0, end: maxBytes - 1, autoClose: false });
@@ -104,35 +107,56 @@ async function ingest(
   }
 }
 
-async function ingestInline(
-  home: string,
-  src: string,
-  label: string,
-  index: number,
-): Promise<Asset> {
+type FileInput = { name: string; bytes: Buffer; mime: string; label?: string };
+
+async function ingestBytes(home: string, inputs: FileInput[]) {
   const dir = join(home, 'assets');
   await mkdir(dir, { recursive: true, mode: 0o700 });
-  const bytes = Buffer.from(src.split(',')[1], 'base64');
-  const digest = createHash('sha256').update(bytes).digest('hex');
-  const path = join(dir, digest);
-  const tmp = join(dir, randomUUID() + '.tmp');
-  const mime = src.slice(5, src.indexOf(';')).toLowerCase();
+  const assets: Asset[] = [];
+  const staged: [string, string][] = [];
   try {
-    await writeFile(tmp, bytes, { flag: 'wx', mode: 0o600 });
-    const dims = await inspectImage(tmp, tmp + '.webp', mime);
-    await install(tmp + '.webp', path + '.webp');
-    await install(tmp, path);
-    return {
-      digest,
-      label,
-      mime,
-      name: 'image-' + (index + 1) + '.' + mime.slice(6),
-      bytes: bytes.length,
-      ...dims,
-    };
+    // Validate the entire submission before installing any persistent files.
+    for (const { bytes, name, mime, label } of inputs) {
+      const digest = createHash('sha256').update(bytes).digest('hex');
+      const path = join(dir, digest);
+      const tmp = join(dir, randomUUID() + '.tmp');
+      staged.push([tmp, path]);
+      await writeFile(tmp, bytes, { flag: 'wx', mode: 0o600 });
+      let dims;
+      if (imageFormats.includes(mime)) {
+        staged.push([tmp + '.webp', path + '.webp']);
+        dims = await inspectImage(tmp, tmp + '.webp', mime);
+      }
+      assets.push({ digest, label, mime, name, bytes: bytes.length, ...dims });
+    }
+    for (const [tmp, path] of staged) await install(tmp, path);
+    return assets;
   } finally {
-    await Promise.all([tmp, tmp + '.webp'].map((file) => unlink(file).catch(() => {})));
+    await Promise.all(staged.map(([tmp]) => unlink(tmp).catch(() => {})));
   }
+}
+
+async function ingestInline(home: string, src: string, label: string, index: number) {
+  const mime = src.slice(5, src.indexOf(';')).toLowerCase();
+  const name = 'image-' + (index + 1) + '.' + mime.slice(6);
+  const bytes = Buffer.from(src.split(',')[1], 'base64');
+  const [asset] = await ingestBytes(home, [{ bytes, name, mime, label }]);
+  return asset;
+}
+
+export async function prepareFeedback(home: string, files: File[]) {
+  const inputs: FileInput[] = [];
+  for (const file of files) {
+    // Browser-supplied names are display metadata only, never storage paths.
+    const name = basename(file.name.replaceAll('\\', '/'))
+      .replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, '')
+      .trim()
+      .replace(/^\.+/, '');
+    if (!name || Buffer.byteLength(name) > 255) throw new SyntaxError();
+    const bytes = Buffer.from(await file.arrayBuffer());
+    inputs.push({ bytes, name, mime: mediaType(bytes) });
+  }
+  return ingestBytes(home, inputs);
 }
 
 // Convert a valid legacy pair without changing its revision, label or original bytes.
@@ -160,9 +184,9 @@ export async function prepareFiles(home: string, data: Publication) {
   return assets;
 }
 
-export function publicFiles(card: Pick<Card, 'uid' | 'revision' | 'assets' | 'images'>) {
-  const assets = card.assets?.map(({ digest: _, ...meta }, i) => {
-    const url = `/api/assets/${card.uid}/${card.revision}/${i}`;
+export function publicAssets(uid: string, revision: string, files?: Asset[], feedback = false) {
+  return files?.map(({ digest: _, ...meta }, i) => {
+    const url = `/api/assets/${uid}/${revision}/${feedback ? 'feedback/' : ''}${i}`;
     return {
       ...meta,
       url,
@@ -170,6 +194,10 @@ export function publicFiles(card: Pick<Card, 'uid' | 'revision' | 'assets' | 'im
       thumbnail: meta.width ? url + '?thumbnail=1' : undefined,
     };
   });
+}
+
+export function publicFiles(card: Pick<Card, 'uid' | 'revision' | 'assets' | 'images'>) {
+  const assets = publicAssets(card.uid, card.revision, card.assets);
   const images = card.images?.map(({ label, src }) => ({
     label,
     src: src?.startsWith('asset:') ? assets?.[Number(src.slice(6))]?.url : src,
