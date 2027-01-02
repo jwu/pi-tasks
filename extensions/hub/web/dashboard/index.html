@@ -34,7 +34,9 @@
         </ui-tabs-panel>
         <ui-tabs-panel value="reviews" keep-mounted><div id="reviews"></div></ui-tabs-panel>
         <ui-tabs-panel value="assets" keep-mounted>
-          <div class="filters"><input type="search" id="file-search" aria-label="搜索资源" placeholder="搜索文件名、标签或审核标题">
+          <div class="filters resource-filters">
+            <div class="resource-mode" role="group" aria-label="资源视图"><button id="show-works" aria-pressed="true">按成果</button><button id="show-files" aria-pressed="false">按文件</button></div>
+            <input type="search" id="file-search" aria-label="搜索资源" placeholder="搜索文件名、标签或审核标题">
             <select id="file-type" aria-label="按资源类型筛选"><option value="all">全部类型</option><option value="images">图片</option><option value="files">其他文件</option></select></div>
           <div id="library"></div>
         </ui-tabs-panel>

@@ -54,7 +54,7 @@ export async function request(path, data) {
   return res.json();
 }
 
-function assetUrl(path) {
+export function assetUrl(path) {
   if (typeof path !== 'string' || !path.startsWith('/api/assets/')) return '';
   const url = new URL(path, location.origin);
   return url.origin === location.origin && url.pathname.startsWith('/api/assets/') ? url.href : '';
@@ -173,6 +173,8 @@ export function mountReview(root, card, signal, reload) {
   function update(value) {
     draft = value;
     preview.replaceChildren();
+    if (!images && pending && !Object.keys(value).length)
+      preview.append(el('dt', '未选择时'), el('dd', '提交即沿用默认方案'));
     for (const [key, v] of Object.entries(value)) {
       preview.append(
         el('dt', key),

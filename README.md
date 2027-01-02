@@ -38,7 +38,7 @@ The shared workspace handles `/tasks?review=<uid>`, earlier `/cards/<uid>` links
 
 ### Local review assets
 
-Use the **资源** tab to search the selected sessions by filename, label or review title. Click a thumbnail or **预览** to inspect the original in place. Use ← / → to switch images within the review, wheel or pinch to zoom, drag to pan, and Esc to return. The toolbar rotates the view, toggles a checkerboard, offers 1× to 8× pixel scales and downloads the original. In split mode use **预览** to keep the divider draggable. Historical decisions retain the files of the submitted revision.
+The **资源** tab opens in **按成果** mode. It groups task-linked deliveries by session, task and card ID. Use **按文件** to browse individual attachments, including pending reviews and retained result versions. Search by filename, label or title. Click a thumbnail or **预览** to inspect the original in place. Use ← / → to switch images within the review, wheel or pinch to zoom, drag to pan, and Esc to return. The toolbar rotates the view, toggles a checkerboard, offers 1× to 8× pixel scales and downloads the original. In split mode use **预览** to keep the divider draggable. Historical decisions retain the files of the submitted revision.
 
 ```js
 present_ui({
@@ -48,6 +48,14 @@ present_ui({
   attachments: [{ label: "Production notes", path: "exports/notes.pdf" }]
 })
 ```
+
+### Versioning a delivery
+
+Publish another brief with the same `task_id` and `card_id` to add a version. Use a new card ID for a different work. The version list includes earlier linked briefs saved since this feature was enabled and eligible submitted decisions. An older brief already overwritten before this upgrade cannot be recovered. The original review and the version selected for display remain independent.
+
+Open **资源 → 按成果** or **查看成果 ↗** on a completed task. Select a version to inspect it. **对比版本** shows both summaries and files, with a slider for images. **采用** pins that version until you choose another or use **恢复跟随最新**. The default follows the latest eligible delivery. Viewing or comparing versions never submits a decision. For a custom decision, describe the default in the brief and use `initial_state` to supply it when appropriate. An empty submission leaves the published default in effect. Native image comparisons require an explicit choice.
+
+### Storage and limits
 
 A brief may consist of attachments alone. Paths resolve on the publishing machine relative to the session working directory or may be absolute. Supply only intended deliverables. Files are copied into the private Web state directory. Original downloads include embedded metadata. Anyone with access to the listener can download published files. Keep the listener on loopback. Final symlinks, dotfiles, the service's own storage and non-regular files are rejected.
 

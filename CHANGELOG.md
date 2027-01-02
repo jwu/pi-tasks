@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.5.0
+
+- Browse task results or individual files from the same Resources tab. Completed tasks open their linked results directly.
+- Publish revisions with the same task and card IDs to retain earlier briefs and their attachments. Previously overwritten briefs without snapshots cannot be recovered.
+- Compare versions side by side or with an image slider. Pin a preferred version across new deliveries and restarts, or switch back to following the latest version.
+- Show the default behavior for an empty custom review submission. Native image decisions still require a selection.
+
 ## 0.4.0
 
 - Add an opt-in local Web dashboard for session tasks, dependencies, agent activity and review history. Enable `web` in the Pi Tasks configuration and use the heading link or `/tasks web`.

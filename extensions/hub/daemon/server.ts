@@ -304,6 +304,15 @@ export async function startServer() {
         summary,
       });
     }
+    const adoption = /^\/api\/results\/([^/]+)\/adopt$/.exec(path);
+    if (post && adoption) {
+      if (req.headers.origin !== `http://${req.headers.host}`)
+        return json(res, { error: 'Same origin required' }, 403);
+      const result = store.adopt(adoption[1], await body(req));
+      if (!result) return json(res, { error: 'Unknown result' }, 404);
+      changed(result.sessionId);
+      return json(res, result);
+    }
     const archive = /^\/api\/(cards|sessions)\/([^/]+)\/(archive|restore)$/.exec(path);
     if (post && archive) {
       if (req.headers.origin !== `http://${req.headers.host}`)

@@ -7,6 +7,7 @@ export const REQUIRED_CAPABILITIES = [
   'workspace-reviews',
   'file-assets',
   'task-results',
+  'result-versions',
 ] as const;
 export type DaemonCapability = (typeof REQUIRED_CAPABILITIES)[number];
 

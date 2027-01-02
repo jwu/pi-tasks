@@ -1,4 +1,5 @@
 import '@ui-sdk/web/tabs';
+import { mountVersions, resultMatches, resultRow } from './results.js';
 import {
   el as node,
   link,
@@ -15,6 +16,8 @@ let sessions = new Map();
 let selected = '';
 let filterTask = 0;
 let resultTask = 0;
+let resultId = '';
+let fileMode = false;
 let renderedResults;
 let detail;
 let page;
@@ -71,7 +74,10 @@ function syncResultLink() {
   const existing = crumbs.querySelector('.to-results');
   const session = sessions.get(selected);
   const linked = session?.results?.some(
-    (r) => r.taskId === id && r.uid === detail.uid && r.revision === detail.revision,
+    (r) =>
+      r.taskId === id &&
+      r.uid === detail.uid &&
+      r.versions?.some((v) => v.revision === detail.revision),
   );
   if (!linked) existing?.remove();
   else if (!existing)
@@ -83,7 +89,15 @@ function renderResults() {
   const session = sessions.get(selected);
   const task = session?.tasks.find((t) => t.id === resultTask);
   const records = session?.results?.filter((r) => r.taskId === resultTask) ?? [];
-  const key = JSON.stringify([selected, resultTask, task?.subject, task?.status, records]);
+  const item = records.find((r) => r.uid === resultId);
+  const key = JSON.stringify([
+    selected,
+    resultTask,
+    resultId,
+    task?.subject,
+    task?.status,
+    resultId ? item : records,
+  ]);
   if (renderedResults === key) return;
   const panel = byId('detail');
   const heading = task?.subject || '任务 #' + resultTask;
@@ -100,38 +114,21 @@ function renderResults() {
     return;
   }
   renderedResults = key;
+  if (resultId) {
+    if (item) mountVersions(panel, item, task, caption(session), refresh);
+    else
+      panel.append(
+        node('p', '此成果已不可用。', 'empty'),
+        link('返回成果列表', '/tasks?results=' + resultTask + '#' + selected),
+      );
+    return;
+  }
   if (!records.length) {
     panel.append(node('p', '暂无可查看的成果', 'empty'));
     return;
   }
   panel.append(node('p', caption(session) + ' · ' + records.length + ' 项交付记录', 'summary'));
-  for (const record of records) {
-    const current = session.reviews.find(
-      (r) => r.uid === record.uid && r.revision === record.revision,
-    );
-    const section = node('section', '', 'result-card');
-    const anchor = link(
-      '',
-      reviewPath(record.uid) + '&revision=' + encodeURIComponent(record.revision),
-      'review',
-    );
-    const kind = record.kind === 'brief' ? '简报' : '已提交审核';
-    anchor.append(
-      node('small', kind),
-      node('strong', record.title),
-      node('code', new Date(record.updatedAt).toLocaleDateString()),
-      '›',
-    );
-    section.append(anchor);
-    if (record.historical)
-      section.append(node('p', '历史版本 · 打开记录查看当时的文件', 'version'));
-    if (current?.assets?.length) {
-      const files = node('ul', '', 'assets');
-      files.append(...current.assets.map(renderAsset));
-      section.append(files);
-    }
-    panel.append(section);
-  }
+  for (const record of records) panel.append(resultRow(record, '', ''));
 }
 
 function renderTasks() {
@@ -182,16 +179,53 @@ function renderLibrary() {
   }
   const query = byId('file-search').value.trim().toLowerCase();
   const type = byId('file-type').value;
-  const records = scope()
-    .flatMap((s) => s.reviews.map((item) => ({ item, session: s })))
-    .filter(({ item }) => item.assets?.length)
-    .sort((a, b) => b.item.updatedAt.localeCompare(a.item.updatedAt));
+  byId('show-works').setAttribute('aria-pressed', String(!fileMode));
+  byId('show-files').setAttribute('aria-pressed', String(fileMode));
+  byId('file-search').placeholder = fileMode
+    ? '搜索文件名、标签或审核标题'
+    : '搜索成果名、任务或文件';
+  const records = [];
+  const works = [];
+  for (const session of scope()) {
+    const seen = new Set();
+    function add(item) {
+      const key = item.uid + '/' + item.revision;
+      if (seen.has(key) || !item.assets?.length) return;
+      seen.add(key);
+      records.push({ item, session });
+    }
+    for (const record of session.results || []) {
+      const task = session.tasks.find((t) => t.id === record.taskId);
+      if (resultMatches(record, query, type, task)) works.push({ record, session, task });
+      record.versions.forEach((v, i) =>
+        add({
+          ...v,
+          uid: record.uid,
+          title:
+            record.versions.length > 1 ? v.title + ' · v' + (record.versions.length - i) : v.title,
+        }),
+      );
+    }
+    for (const item of session.reviews) add(item);
+  }
+  records.sort((a, b) => b.item.updatedAt.localeCompare(a.item.updatedAt));
+  works.sort((a, b) =>
+    b.record.versions[0].updatedAt.localeCompare(a.record.versions[0].updatedAt),
+  );
   const active = document.activeElement;
   const focused = library.contains(active) && active.href;
   const source =
     library.contains(active) && active.closest('[data-preview-src]')?.dataset.previewSrc;
   library.replaceChildren();
-  for (const { item, session } of records) {
+  if (!fileMode) {
+    for (const { record, session, task } of works) {
+      const context = [selected ? '' : caption(session), '#' + record.taskId, task?.subject]
+        .filter(Boolean)
+        .join(' · ');
+      library.append(resultRow(record, context, selected ? 'session' : 'library'));
+    }
+  }
+  for (const { item, session } of fileMode ? records : []) {
     const files = item.assets.filter(
       (f) =>
         (type === 'all' || (type === 'images') === Boolean(f.width)) &&
@@ -199,7 +233,13 @@ function renderLibrary() {
     );
     if (!files.length) continue;
     const heading = node('h2', '');
-    heading.append(link(item.title + ' ›', reviewPath(item.uid)), ' · ' + caption(session));
+    heading.append(
+      link(
+        item.title + ' ›',
+        reviewPath(item.uid) + '&revision=' + encodeURIComponent(item.revision),
+      ),
+      ' · ' + caption(session),
+    );
     const list = node('ul', '', 'assets');
     list.append(...files.map(renderAsset));
     library.append(heading, list);
@@ -210,7 +250,9 @@ function renderLibrary() {
         'p',
         query || type !== 'all'
           ? '没有匹配的资源'
-          : '暂无文件附件。发布本地文件后，资源会在这里显示。',
+          : fileMode
+            ? '暂无文件附件。发布本地文件后，资源会在这里显示。'
+            : '暂无关联任务的成果。可切换到「按文件」查看所有附件。',
         'empty',
       ),
     );
@@ -253,7 +295,11 @@ function render() {
     button.dataset.id = id;
     if (s) button.append(node('code', s.sessionId.slice(-8)));
     if (id === selected) button.setAttribute('aria-current', 'true');
-    button.onclick = () => navigate('/tasks' + (id ? '#' + id : ''));
+    button.onclick = () =>
+      navigate(
+        (tabs.value === 'assets' && !byId('board').hidden ? libraryPath() : '/tasks') +
+          (id ? '#' + id : ''),
+      );
     nav.append(button);
     if (focus === id) button.focus({ preventScroll: true });
   }
@@ -362,6 +408,8 @@ async function route() {
   filterTask = Number(query.get('task')) || 0;
   resultTask =
     !uid && selected && /^[1-9]\d*$/.test(query.get('results')) ? Number(query.get('results')) : 0;
+  resultId = resultTask ? query.get('item') || '' : '';
+  if (query.get('view') === 'assets') fileMode = query.get('mode') === 'files';
   renderedResults = undefined;
   detail = undefined;
   byId('changed').hidden = true;
@@ -372,6 +420,7 @@ async function route() {
   document.title = '任务工作台 · Pi Tasks';
   window.scrollTo(0, 0);
   if (resultTask) {
+    render();
     renderResults();
     return;
   }
@@ -422,10 +471,21 @@ tabs.addEventListener('valuechange', (event) => {
   history.replaceState(
     null,
     '',
-    '/tasks' + (view === 'tasks' ? '' : '?view=' + view) + (selected ? '#' + selected : ''),
+    (view === 'assets' ? libraryPath() : '/tasks' + (view === 'tasks' ? '' : '?view=' + view)) +
+      (selected ? '#' + selected : ''),
   );
   render();
 });
+function libraryPath() {
+  return '/tasks?view=assets' + (fileMode ? '&mode=files' : '');
+}
+function chooseMode(files) {
+  fileMode = files;
+  history.replaceState(null, '', libraryPath() + (selected ? '#' + selected : ''));
+  renderLibrary();
+}
+byId('show-works').onclick = () => chooseMode(false);
+byId('show-files').onclick = () => chooseMode(true);
 byId('file-type').onchange = byId('file-search').oninput = renderLibrary;
 byId('filter').onchange = byId('search').oninput = renderTasks;
 byId('retry').onclick = refresh;

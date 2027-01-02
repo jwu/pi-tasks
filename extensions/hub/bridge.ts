@@ -78,7 +78,11 @@ const parameters = Type.Object({
       },
     ),
   ),
-  card_id: Type.String({ minLength: 1 }),
+  card_id: Type.String({
+    minLength: 1,
+    description:
+      'Reuse the same card_id and task_id for revisions of one deliverable. Use distinct IDs for separate works.',
+  }),
   title: Type.String({
     minLength: 1,
     description:

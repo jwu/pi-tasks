@@ -28,7 +28,7 @@ import {
   type Task,
 } from '../protocol.ts';
 import { normalizeRemote } from '../remote.ts';
-import { inlinePair } from './assets.ts';
+import { inlinePair, publicFiles } from './assets.ts';
 import { Conflict, reviseTask } from './task.ts';
 
 export function stateHome() {
@@ -68,7 +68,7 @@ function collection<T, M>(home: string, name: string, project: (value: T) => M) 
   const rows = new Map<string, M>();
   function stamp(file: string) {
     const stat = statSync(join(dir, file), { bigint: true });
-    return `2:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+    return `3:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
   }
   function cache(file: string, value: T) {
     const row = project(value);
@@ -101,7 +101,7 @@ function collection<T, M>(home: string, name: string, project: (value: T) => M) 
   return { rows, write, read };
 }
 
-type Receipt = Snapshot & { publication?: Card };
+type Receipt = Snapshot & { publication?: Card; order?: number; closed?: boolean };
 function receiptRow({ committedState, note, publication, ...row }: Receipt) {
   return {
     ...row,
@@ -109,7 +109,7 @@ function receiptRow({ committedState, note, publication, ...row }: Receipt) {
     taskId: publication && linkedTask(publication),
     taskScope: publication?.taskScope,
     revisionRequested: committedState['审核意见'] === '退回修改',
-    assetKeys: publication?.assets?.map((a) => a.digest),
+    assets: publication?.assets,
   };
 }
 type ReceiptRow = ReturnType<typeof receiptRow>;
@@ -124,6 +124,26 @@ function cardRow({
 }: Card): Card {
   return { ...row, summaryMarkdown: row.summaryMarkdown.slice(0, 1024) };
 }
+
+type BriefSnapshot = { card: Card; order: number };
+function briefRow({ card, order }: BriefSnapshot) {
+  const { uid, sessionId, cardId, taskScope, revision, title, updatedAt, kind, assets } = card;
+  return {
+    uid,
+    sessionId,
+    cardId,
+    taskScope,
+    taskId: linkedTask(card),
+    revision,
+    title,
+    updatedAt,
+    kind,
+    assets,
+    order,
+    closed: card.status === 'closed',
+  };
+}
+type ResultRow = ReturnType<typeof briefRow>;
 
 function isOpen(card: Card) {
   return card.status === 'unread' || card.status === 'pending';
@@ -230,6 +250,18 @@ export function openStore(home: string) {
   const receipts = collection(home, 'commits', receiptRow);
   const snapshots = [...receipts.rows.values()].sort((a, b) => a.commitSeq - b.commitSeq);
   let seq = snapshots.at(-1)?.commitSeq ?? 0;
+  // Publication order survives timestamp ties, restarts and late delivery ACKs.
+  let order = seq;
+  const briefs = collection(home, 'briefs', briefRow);
+  const historyByUid = new Map<string, Map<string, ResultRow>>();
+  function indexBrief(row: ResultRow) {
+    let history = historyByUid.get(row.uid);
+    if (!history) historyByUid.set(row.uid, (history = new Map()));
+    history.set(row.revision, row);
+    order = Math.max(order, row.order);
+  }
+  for (const row of briefs.rows.values()) indexBrief(row);
+  const adoptions = collection(home, 'adoptions', (value: { revision: string | null }) => value);
   const pending = new Map<string, Receipt>();
   const versions = new Map<string, Map<string, ReceiptRow>>();
   let sorted: Card[] | undefined;
@@ -255,6 +287,7 @@ export function openStore(home: string) {
 
   // The receipt is authoritative if the daemon stopped between the two renames.
   function resolve(snapshot: ReceiptRow) {
+    order = Math.max(order, snapshot.order ?? snapshot.commitSeq);
     let history = versions.get(snapshot.uid);
     if (!history) versions.set(snapshot.uid, (history = new Map()));
     history.set(snapshot.revision, snapshot);
@@ -314,64 +347,109 @@ export function openStore(home: string) {
     return (sorted ??= [...cards.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
   }
 
-  // Latest usable publication per card and task. A later draft or rejection
-  // must never replace a submitted result with an unreviewed version.
+  function resultGroups(card: Card) {
+    const groups = new Map<number, ResultRow[]>();
+    const { uid, sessionId, cardId, taskScope } = card;
+    if (taskScope !== boardStore.scopeOf(sessionId)) return groups;
+    function add(row: ResultRow) {
+      if (
+        row.closed ||
+        !row.taskId ||
+        row.taskScope !== taskScope ||
+        row.sessionId !== sessionId ||
+        row.cardId !== cardId
+      )
+        return;
+      const group = groups.get(row.taskId);
+      if (group) group.push(row);
+      else groups.set(row.taskId, [row]);
+    }
+    if (card.kind === 'brief' && (card.status === 'read' || card.status === 'unread'))
+      add(briefRow({ card, order: Infinity }));
+    const history = versions.get(uid);
+    for (const row of historyByUid.get(uid)?.values() ?? []) {
+      if (row.revision !== card.revision && !history?.has(row.revision)) add(row);
+    }
+    for (const row of history?.values() ?? []) {
+      const current = row.revision === card.revision;
+      if (row.action !== 'commit' || row.revisionRequested || (current && card.status === 'closed'))
+        continue;
+      const publication = !row.hasPublication && current ? card : undefined;
+      add({
+        ...row,
+        closed: !!row.closed,
+        updatedAt: row.committedAt,
+        order: row.order ?? row.commitSeq,
+        taskId: publication ? linkedTask(publication) : row.taskId,
+        taskScope: publication ? publication.taskScope : row.taskScope,
+        assets: publication ? publication.assets : row.assets,
+      });
+    }
+    return groups;
+  }
+
+  function result(card: Card, taskId: number, rows: ResultRow[]) {
+    const { uid, sessionId } = card;
+    const versions = rows
+      .sort((a, b) => b.order - a.order)
+      .map(({ revision, title, updatedAt, kind, assets }) => ({
+        revision,
+        title,
+        updatedAt,
+        kind,
+        historical: revision !== card.revision,
+        assets: publicFiles({ uid, revision, assets }).assets ?? [],
+      }));
+    const selected = adoptions.rows.get(`${uid}-${taskId}`)?.revision;
+    const adopted = versions.find((v) => v.revision === selected);
+    const { revision, title, updatedAt, kind, historical } = adopted ?? versions[0];
+    return {
+      uid,
+      sessionId,
+      taskId,
+      revision,
+      title,
+      updatedAt,
+      kind,
+      historical,
+      adoptedRevision: adopted?.revision ?? null,
+      versions,
+    };
+  }
+
   function results(sessionId?: string) {
-    const outputs: {
-      sessionId: string;
-      taskId: number;
-      uid: string;
-      revision: string;
-      title: string;
-      updatedAt: string;
-      kind: Card['kind'];
-      historical: boolean;
-    }[] = [];
+    const outputs: ReturnType<typeof result>[] = [];
     for (const card of cards.values()) {
       if (sessionId !== undefined && card.sessionId !== sessionId) continue;
-      const scope = boardStore.scopeOf(card.sessionId);
-      const seen = new Set<number>();
-      const id = linkedTask(card);
-      const { uid, sessionId: owner } = card;
-      if (id && card.taskScope === scope && (card.status === 'read' || card.status === 'unread')) {
-        seen.add(id);
-        outputs.push({
-          uid,
-          sessionId: owner,
-          taskId: id,
-          revision: card.revision,
-          title: card.title,
-          kind: card.kind,
-          updatedAt: card.updatedAt,
-          historical: false,
-        });
-      }
-      for (const row of [...(versions.get(uid)?.values() ?? [])].reverse()) {
-        const current = row.revision === card.revision;
-        const taskId = row.taskId ?? (current ? id : undefined);
-        if (
-          !taskId ||
-          seen.has(taskId) ||
-          row.taskScope !== scope ||
-          row.action !== 'commit' ||
-          row.revisionRequested ||
-          (current && card.status === 'closed')
-        )
-          continue;
-        seen.add(taskId);
-        outputs.push({
-          uid,
-          sessionId: owner,
-          taskId,
-          revision: row.revision,
-          title: row.title,
-          kind: row.kind,
-          updatedAt: row.committedAt,
-          historical: !current,
-        });
-      }
+      for (const [taskId, rows] of resultGroups(card)) outputs.push(result(card, taskId, rows));
     }
     return outputs.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  function adopt(uid: string, { taskId, revision, latestRevision, adoptedRevision }: State) {
+    if (
+      typeof taskId !== 'number' ||
+      !Number.isSafeInteger(taskId) ||
+      taskId < 1 ||
+      !(revision === null || (typeof revision === 'string' && revision)) ||
+      typeof latestRevision !== 'string' ||
+      !latestRevision ||
+      !(adoptedRevision === null || (typeof adoptedRevision === 'string' && adoptedRevision))
+    )
+      throw new SyntaxError();
+    const card = cards.get(uid);
+    if (!card) return;
+    const rows = resultGroups(card).get(taskId);
+    if (!rows) throw new Conflict('Result unavailable');
+    const current = result(card, taskId, rows);
+    if (
+      current.versions[0].revision !== latestRevision ||
+      current.adoptedRevision !== adoptedRevision ||
+      (revision !== null && !rows.some((row) => row.revision === revision))
+    )
+      throw new Conflict('Result changed. Reload to review it.');
+    adoptions.write(`${uid}-${taskId}`, { revision });
+    return result(card, taskId, rows);
   }
 
   function summary(sessionId: string): Summary {
@@ -393,7 +471,13 @@ export function openStore(home: string) {
       }));
     const unreadBriefs = open.filter((card) => card.status === 'unread').length;
     return {
-      resultTaskIds: [...new Set(results(sessionId).map((r) => r.taskId))],
+      resultTaskIds: [
+        ...new Set(
+          [...cards.values()]
+            .filter((c) => c.sessionId === sessionId)
+            .flatMap((c) => [...resultGroups(c).keys()]),
+        ),
+      ],
       unreadBriefs,
       pendingDecisions: open.length - unreadBriefs,
       latest: latest && { uid: latest.uid, title: latest.title },
@@ -430,11 +514,28 @@ export function openStore(home: string) {
       return existing && save({ ...readCard(existing.uid), status: 'closed', updatedAt });
     // For a legacy receipt this is the last chance to retain its matching publication.
     const previous = existing && versions.get(existing.uid)?.get(existing.revision);
-    if (existing && previous && !previous.hasPublication) {
-      const snapshot = { ...receipts.read(previous.commitId), publication: readCard(existing.uid) };
+    if (existing && previous && (!previous.hasPublication || existing.status === 'closed')) {
+      const snapshot = receipts.read(previous.commitId);
+      snapshot.publication ??= readCard(existing.uid);
+      if (existing.status === 'closed') snapshot.closed = true;
       receipts.write(previous.commitId, snapshot);
       if (pending.has(previous.commitId)) pending.set(previous.commitId, snapshot);
-      previous.hasPublication = true;
+      resolve(receiptRow(snapshot));
+    }
+    // Write history first. A failure replacing the current card leaves the duplicate
+    // revision invisible, and the next publication safely overwrites it.
+    if (
+      existing &&
+      !previous &&
+      existing.kind === 'brief' &&
+      linkedTask(existing) &&
+      ['read', 'unread', 'closed'].includes(existing.status)
+    ) {
+      const snapshot = briefs.write(existing.revision, {
+        card: readCard(existing.uid),
+        order: ++order,
+      });
+      indexBrief(briefRow(snapshot));
     }
     return save({
       sessionId,
@@ -489,6 +590,7 @@ export function openStore(home: string) {
       note,
       commitId: randomUUID(),
       commitSeq: ++seq,
+      order: ++order,
       committedAt: new Date().toISOString(),
       deliveryStatus: 'pending_delivery',
       publication: readCard(uid),
@@ -536,7 +638,8 @@ export function openStore(home: string) {
     const history = versions.get(uid);
     const match = history?.get(revision ?? row.revision);
     const historical = revision !== undefined && revision !== row.revision;
-    if (historical && !match) return;
+    const brief = historical && !match ? historyByUid.get(uid)?.get(revision) : undefined;
+    if (historical && !match && !brief) return;
     const task = tasks.get(row.sessionId);
     if (panel) return { card: row, task, historical, versions: [] };
     const receipt = match && receipts.read(match.commitId);
@@ -552,12 +655,24 @@ export function openStore(home: string) {
             kind: receipt.kind,
             cwd: receipt.publication?.cwd ?? '',
             summaryMarkdown: receipt.publication?.summaryMarkdown ?? '',
-            status: receipt.action === 'commit' ? ('committed' as const) : ('dismissed' as const),
+            status: receipt.closed
+              ? ('closed' as const)
+              : receipt.action === 'commit'
+                ? ('committed' as const)
+                : ('dismissed' as const),
             updatedAt: receipt.committedAt,
             deliveryStatus: receipt.deliveryStatus,
           }
-        : readCard(uid);
+        : brief
+          ? briefs.read(brief.revision).card
+          : readCard(uid);
     const entries = [...(history?.values() ?? [])]
+      .filter(
+        (entry) =>
+          entry.taskScope === card.taskScope &&
+          (entry.taskId ?? (entry.revision === row.revision ? linkedTask(row) : undefined)) ===
+            linkedTask(card),
+      )
       .reverse()
       .map(({ revision, title, action, committedAt, deliveryStatus }) => ({
         revision,
@@ -571,6 +686,7 @@ export function openStore(home: string) {
   return {
     ...boardStore,
     results,
+    adopt,
     async migrateInlinePairs() {
       for (const row of cards.values()) {
         if (row.assets?.length || row.status !== 'pending') continue;
@@ -581,10 +697,9 @@ export function openStore(home: string) {
     },
     referencedFiles() {
       const keys = new Set<string>();
-      for (const row of cards.values())
-        for (const asset of row.assets ?? []) keys.add(asset.digest);
-      for (const row of receipts.rows.values())
-        for (const key of row.assetKeys ?? []) keys.add(key);
+      for (const rows of [cards, receipts.rows, briefs.rows])
+        for (const row of rows.values())
+          for (const asset of row.assets ?? []) keys.add(asset.digest);
       return keys;
     },
     cards,

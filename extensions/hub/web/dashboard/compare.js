@@ -1,6 +1,6 @@
 import { previewImages } from './preview.js';
 
-export function imageCompare({ images, onDraft, readOnly, value }) {
+export function imageCompare({ images, onDraft, readOnly, value, viewOnly = false }) {
   const root = document.createElement('div');
   root.className = 'image-compare';
 
@@ -107,6 +107,7 @@ export function imageCompare({ images, onDraft, readOnly, value }) {
   modes.after(preview);
   show(0);
 
+  if (viewOnly) return root;
   const choices = group('审核意见');
   choices.className = 'compare-choices';
   const labels = [...images.map((image) => image.label), '退回修改'];
